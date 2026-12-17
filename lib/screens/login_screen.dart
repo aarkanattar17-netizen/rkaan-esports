@@ -15,7 +15,6 @@ class _LoginScreenState extends State<LoginScreen> {
   static const Color panel = Color(0xFF101014);
 
   final formKey = GlobalKey<FormState>();
-
   final phoneController = TextEditingController();
   final passwordController = TextEditingController();
   final nameController = TextEditingController();
@@ -61,7 +60,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    // Demo navigation only. Real authentication will be added later.
+    // Demo navigation. Real authentication will be added later.
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -91,7 +90,6 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // RKAAN branding made entirely with Flutter widgets.
   Widget _brandHeader() {
     return SizedBox(
       height: 315,
@@ -104,52 +102,41 @@ class _LoginScreenState extends State<LoginScreen> {
               painter: BattlefieldPainter(),
             ),
           ),
-
           Positioned(
-            top: 20,
-            child: Container(
-              width: 180,
-              height: 180,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: red.withOpacity(0.16),
-                    blurRadius: 65,
-                    spreadRadius: 8,
-                  ),
-                ],
-              ),
-              child: const Icon(
-                Icons.shield,
-                color: Color(0xFFB9000B),
-                size: 145,
-              ),
-            ),
-          ),
-
-          Positioned(
-            top: 45,
+            top: 18,
             child: Icon(
-              Icons.workspace_premium,
-              size: 66,
-              color: red,
+              Icons.shield,
+              size: 150,
+              color: const Color(0xFFB9000B),
               shadows: [
                 Shadow(
-                  color: red.withOpacity(0.9),
-                  blurRadius: 22,
+                  color: red.withOpacity(0.5),
+                  blurRadius: 35,
                 ),
               ],
             ),
           ),
-
+          Positioned(
+            top: 42,
+            child: Icon(
+              Icons.workspace_premium,
+              size: 65,
+              color: red,
+              shadows: [
+                Shadow(
+                  color: red.withOpacity(0.9),
+                  blurRadius: 20,
+                ),
+              ],
+            ),
+          ),
           Positioned(
             top: 155,
             child: ShaderMask(
               shaderCallback: (bounds) {
                 return const LinearGradient(
                   colors: [
-                    Color(0xFFFFFFFF),
+                    Colors.white,
                     Color(0xFFBFC3CC),
                     Color(0xFF777B85),
                   ],
@@ -167,17 +154,12 @@ class _LoginScreenState extends State<LoginScreen> {
               ),
             ),
           ),
-
           Positioned(
             top: 215,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 35,
-                  height: 2,
-                  color: red,
-                ),
+                Container(width: 35, height: 2, color: red),
                 const SizedBox(width: 10),
                 const Text(
                   'E S P O R T S',
@@ -189,15 +171,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Container(
-                  width: 35,
-                  height: 2,
-                  color: red,
-                ),
+                Container(width: 35, height: 2, color: red),
               ],
             ),
           ),
-
           const Positioned(
             bottom: 28,
             child: Row(
@@ -720,14 +697,26 @@ class BattlefieldPainter extends CustomPainter {
       ..strokeWidth = 1.5
       ..style = PaintingStyle.stroke;
 
-    final topLeft = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width * 0.18, 0)
-      ..lineTo(0, size.height * 0.20);
+    final topLeft = Path();
+    topLeft.moveTo(0, 0);
+    topLeft.lineTo(size.width * 0.18, 0);
+    topLeft.lineTo(0, size.height * 0.20);
 
-    final topRight = Path()
-      ..moveTo(size.width, 0)
-      ..lineTo(size.width * 0.82, 0)
-      ..lineTo(size.width, size.height * 0.20);
+    final topRight = Path();
+    topRight.moveTo(size.width, 0);
+    topRight.lineTo(size.width * 0.82, 0);
+    topRight.lineTo(size.width, size.height * 0.20);
 
-    canvas.drawPath(topLeft, linePa
+    canvas.drawPath(topLeft, linePaint);
+    canvas.drawPath(topRight, linePaint);
+
+    final mountainPaint = Paint()
+      ..color = const Color(0xFF21090C);
+
+    final mountains = Path();
+    mountains.moveTo(0, size.height * 0.83);
+    mountains.lineTo(size.width * 0.15, size.height * 0.70);
+    mountains.lineTo(size.width * 0.30, size.height * 0.82);
+    mountains.lineTo(size.width * 0.46, size.height * 0.72);
+    mountains.lineTo(size.width * 0.62, size.height * 0.82);
+  

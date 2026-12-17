@@ -36,12 +36,6 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void switchMode(bool login) {
-    setState(() {
-      isLogin = login;
-    });
-  }
-
   void showMessage(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -54,13 +48,6 @@ class _LoginScreenState extends State<LoginScreen> {
   void continueToHome() {
     if (!formKey.currentState!.validate()) return;
 
-    if (!isLogin &&
-        passwordController.text != confirmController.text) {
-      showMessage('Passwords do not match.');
-      return;
-    }
-
-    // Demo navigation. Real authentication will be added later.
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -98,26 +85,44 @@ class _LoginScreenState extends State<LoginScreen> {
         alignment: Alignment.center,
         children: [
           Positioned.fill(
-            child: CustomPaint(
-              painter: BattlefieldPainter(),
-            ),
-          ),
-          Positioned(
-            top: 18,
-            child: Icon(
-              Icons.shield,
-              size: 150,
-              color: const Color(0xFFB9000B),
-              shadows: [
-                Shadow(
-                  color: red.withOpacity(0.5),
-                  blurRadius: 35,
+            child: Container(
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFF210609),
+                    Color(0xFF100407),
+                    Color(0xFF050506),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
           Positioned(
-            top: 42,
+            top: 35,
+            child: Container(
+              width: 190,
+              height: 150,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: red.withOpacity(0.20),
+                    blurRadius: 65,
+                    spreadRadius: 8,
+                  ),
+                ],
+              ),
+              child: const Icon(
+                Icons.shield,
+                size: 145,
+                color: Color(0xFFB9000B),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 52,
             child: Icon(
               Icons.workspace_premium,
               size: 65,
@@ -125,13 +130,13 @@ class _LoginScreenState extends State<LoginScreen> {
               shadows: [
                 Shadow(
                   color: red.withOpacity(0.9),
-                  blurRadius: 20,
+                  blurRadius: 22,
                 ),
               ],
             ),
           ),
           Positioned(
-            top: 155,
+            top: 165,
             child: ShaderMask(
               shaderCallback: (bounds) {
                 return const LinearGradient(
@@ -145,45 +150,46 @@ class _LoginScreenState extends State<LoginScreen> {
               child: const Text(
                 'RKAAN',
                 style: TextStyle(
-                  fontSize: 48,
+                  color: Colors.white,
+                  fontSize: 47,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 3,
-                  color: Colors.white,
                   fontStyle: FontStyle.italic,
                 ),
               ),
             ),
           ),
           Positioned(
-            top: 215,
+            top: 220,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(width: 35, height: 2, color: red),
-                const SizedBox(width: 10),
+                Container(width: 30, height: 2, color: red),
+                const SizedBox(width: 9),
                 const Text(
                   'E S P O R T S',
                   style: TextStyle(
                     color: red,
-                    fontSize: 17,
+                    fontSize: 16,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 3,
                   ),
                 ),
-                const SizedBox(width: 10),
-                Container(width: 35, height: 2, color: red),
+                const SizedBox(width: 9),
+                Container(width: 30, height: 2, color: red),
               ],
             ),
           ),
           const Positioned(
             bottom: 28,
             child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
                   'PLAY',
                   style: TextStyle(
                     color: Colors.white,
-                    letterSpacing: 4,
+                    letterSpacing: 3,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -194,7 +200,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   'COMPETE',
                   style: TextStyle(
                     color: Colors.white,
-                    letterSpacing: 4,
+                    letterSpacing: 3,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -205,11 +211,20 @@ class _LoginScreenState extends State<LoginScreen> {
                   'WIN',
                   style: TextStyle(
                     color: Colors.white,
-                    letterSpacing: 4,
+                    letterSpacing: 3,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
               ],
+            ),
+          ),
+          Positioned(
+            bottom: 0,
+            left: 0,
+            right: 0,
+            child: Container(
+              height: 2,
+              color: red.withOpacity(0.55),
             ),
           ),
         ],
@@ -224,15 +239,11 @@ class _LoginScreenState extends State<LoginScreen> {
       decoration: BoxDecoration(
         color: panel,
         borderRadius: BorderRadius.circular(27),
-        border: Border.all(
-          color: red.withOpacity(0.85),
-          width: 1.3,
-        ),
+        border: Border.all(color: red, width: 1.3),
         boxShadow: [
           BoxShadow(
-            color: red.withOpacity(0.13),
-            blurRadius: 24,
-            spreadRadius: 1,
+            color: red.withOpacity(0.12),
+            blurRadius: 22,
           ),
         ],
       ),
@@ -295,14 +306,6 @@ class _LoginScreenState extends State<LoginScreen> {
               hint: 'Email Address (Optional)',
               icon: Icons.mail_outline,
               keyboardType: TextInputType.emailAddress,
-              validator: (value) {
-                if (value != null &&
-                    value.trim().isNotEmpty &&
-                    !value.contains('@')) {
-                  return 'Enter a valid email address';
-                }
-                return null;
-              },
             ),
           ],
 
@@ -367,7 +370,7 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
 
           if (isLogin) ...[
-            const SizedBox(height: 13),
+            const SizedBox(height: 12),
             Row(
               children: [
                 Checkbox(
@@ -420,7 +423,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
               GestureDetector(
-                onTap: () => switchMode(!isLogin),
+                onTap: () {
+                  setState(() {
+                    isLogin = !isLogin;
+                  });
+                },
                 child: Text(
                   isLogin ? 'Sign Up →' : 'Login →',
                   style: const TextStyle(
@@ -655,68 +662,3 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
-
-class BattlefieldPainter extends CustomPainter {
-  static const Color red = Color(0xFFFF101C);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final backgroundPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Color(0xFF160406),
-          Color(0xFF090607),
-          Color(0xFF050506),
-        ],
-      ).createShader(
-        Rect.fromLTWH(0, 0, size.width, size.height),
-      );
-
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, size.width, size.height),
-      backgroundPaint,
-    );
-
-    final glowPaint = Paint()
-      ..color = red.withOpacity(0.12)
-      ..maskFilter = const MaskFilter.blur(
-        BlurStyle.normal,
-        35,
-      );
-
-    canvas.drawCircle(
-      Offset(size.width * 0.5, size.height * 0.35),
-      95,
-      glowPaint,
-    );
-
-    final linePaint = Paint()
-      ..color = red.withOpacity(0.65)
-      ..strokeWidth = 1.5
-      ..style = PaintingStyle.stroke;
-
-    final topLeft = Path();
-    topLeft.moveTo(0, 0);
-    topLeft.lineTo(size.width * 0.18, 0);
-    topLeft.lineTo(0, size.height * 0.20);
-
-    final topRight = Path();
-    topRight.moveTo(size.width, 0);
-    topRight.lineTo(size.width * 0.82, 0);
-    topRight.lineTo(size.width, size.height * 0.20);
-
-    canvas.drawPath(topLeft, linePaint);
-    canvas.drawPath(topRight, linePaint);
-
-    final mountainPaint = Paint()
-      ..color = const Color(0xFF21090C);
-
-    final mountains = Path();
-    mountains.moveTo(0, size.height * 0.83);
-    mountains.lineTo(size.width * 0.15, size.height * 0.70);
-    mountains.lineTo(size.width * 0.30, size.height * 0.82);
-    mountains.lineTo(size.width * 0.46, size.height * 0.72);
-    mountains.lineTo(size.width * 0.62, size.height * 0.82);
-  

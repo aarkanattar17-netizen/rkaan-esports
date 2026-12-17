@@ -1,6 +1,11 @@
 
 import 'package:flutter/material.dart';
 
+import 'tournament_screen.dart';
+import 'my_matches_screen.dart';
+import 'wallet_screen.dart';
+import 'profile_screen.dart';
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -9,121 +14,162 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  int selectedIndex = 0;
-
   static const red = Color(0xFFE50914);
   static const background = Color(0xFF090909);
   static const card = Color(0xFF191919);
 
-  final List<Map<String, String>> tournaments = [
-    {
-      'name': 'SOLO BATTLE',
-      'type': 'SOLO • ERANGEL',
-      'entry': '₹30',
-      'prize': '₹1,000',
-      'slots': '42/100 PLAYERS',
-      'time': 'STARTS IN 30 MIN'
-    },
-    {
-      'name': 'SQUAD WAR',
-      'type': 'SQUAD • ERANGEL',
-      'entry': '₹100',
-      'prize': '₹5,000',
-      'slots': '18/25 TEAMS',
-      'time': 'STARTS IN 1 HOUR'
-    },
-    {
-      'name': 'DUO CLASH',
-      'type': 'DUO • LIVIK',
-      'entry': '₹50',
-      'prize': '₹2,000',
-      'slots': '30/50 TEAMS',
-      'time': 'STARTS IN 2 HOURS'
-    },
+  int selectedIndex = 0;
+
+  final List<Widget> pages = const [
+    DashboardPage(),
+    TournamentScreen(),
+    MyMatchesScreen(),
+    WalletScreen(),
+    ProfileScreen(),
+  ];
+
+  final List<String> titles = const [
+    'RKAAN ESPORTS',
+    'TOURNAMENTS',
+    'MY MATCHES',
+    'MY WALLET',
+    'MY PROFILE',
   ];
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: background,
-      body: SafeArea(
-        child: IndexedStack(
-          index: selectedIndex,
-          children: [
-            _buildHome(),
-            _buildPlaceholder('TOURNAMENTS'),
-            _buildPlaceholder('MY MATCHES'),
-            _buildPlaceholder('WALLET'),
-            _buildPlaceholder('PROFILE'),
-          ],
+      appBar: AppBar(
+        backgroundColor: background,
+        elevation: 0,
+        title: Text(
+          titles[selectedIndex],
+          style: const TextStyle(
+            fontWeight: FontWeight.w900,
+            fontSize: 16,
+            letterSpacing: 1.3,
+          ),
         ),
-      ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: selectedIndex,
-        onTap: (index) {
-          setState(() {
-            selectedIndex = index;
-          });
-        },
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: const Color(0xFF151515),
-        selectedItemColor: red,
-        unselectedItemColor: Colors.white54,
-        selectedFontSize: 10,
-        unselectedFontSize: 10,
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.emoji_events),
-            label: 'Tournaments',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.sports_esports),
-            label: 'My Matches',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.account_balance_wallet),
-            label: 'Wallet',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.person),
-            label: 'Profile',
+        actions: [
+          IconButton(
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Notifications will be enabled later.'),
+                ),
+              );
+            },
+            icon: const Icon(Icons.notifications_none),
           ),
         ],
       ),
+      body: IndexedStack(
+        index: selectedIndex,
+        children: pages,
+      ),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xFF151515),
+          border: Border(
+            top: BorderSide(color: Colors.white12),
+          ),
+        ),
+        child: BottomNavigationBar(
+          currentIndex: selectedIndex,
+          onTap: (index) {
+            setState(() {
+              selectedIndex = index;
+            });
+          },
+          type: BottomNavigationBarType.fixed,
+          backgroundColor: const Color(0xFF151515),
+          selectedItemColor: red,
+          unselectedItemColor: Colors.white54,
+          selectedFontSize: 10,
+          unselectedFontSize: 9,
+          showUnselectedLabels: true,
+          items: const [
+            BottomNavigationBarItem(
+              icon: Icon(Icons.home_outlined),
+              activeIcon: Icon(Icons.home),
+              label: 'Home',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.emoji_events_outlined),
+              activeIcon: Icon(Icons.emoji_events),
+              label: 'Tournaments',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.sports_esports_outlined),
+              activeIcon: Icon(Icons.sports_esports),
+              label: 'Matches',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.account_balance_wallet_outlined),
+              activeIcon: Icon(Icons.account_balance_wallet),
+              label: 'Wallet',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.person_outline),
+              activeIcon: Icon(Icons.person),
+              label: 'Profile',
+            ),
+          ],
+        ),
+      ),
     );
   }
+}
 
-  Widget _buildHome() {
+class DashboardPage extends StatelessWidget {
+  const DashboardPage({super.key});
+
+  static const red = Color(0xFFE50914);
+  static const card = Color(0xFF191919);
+
+  @override
+  Widget build(BuildContext context) {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _header(),
-          const SizedBox(height: 22),
-          _walletCard(),
-          const SizedBox(height: 22),
-          _heroBanner(),
+          _welcomeCard(),
+          const SizedBox(height: 24),
+          _sectionTitle('QUICK ACCESS'),
+          const SizedBox(height: 13),
+          _quickActions(context),
           const SizedBox(height: 25),
-          _sectionTitle('QUICK ACTIONS'),
-          const SizedBox(height: 14),
-          _quickActions(),
+          _sectionTitle('FEATURED TOURNAMENT'),
+          const SizedBox(height: 13),
+          _featuredTournament(context),
           const SizedBox(height: 25),
-          _sectionTitle('UPCOMING TOURNAMENTS'),
-          const SizedBox(height: 14),
-          ...tournaments.map(_tournamentCard),
+          _sectionTitle('WHY RKAAN ESPORTS?'),
+          const SizedBox(height: 13),
+          _featureRow(
+            Icons.emoji_events,
+            'Competitive Tournaments',
+            'Compete against other players.',
+          ),
+          _featureRow(
+            Icons.security,
+            'Fair Play',
+            'A platform built around fair competition.',
+          ),
+          _featureRow(
+            Icons.groups,
+            'Gaming Community',
+            'Connect with fellow players.',
+          ),
           const SizedBox(height: 20),
           const Center(
             child: Text(
-              'DREAM BIG. PLAY BIGGER.',
+              'RKAAN ESPORTS • UI PREVIEW',
               style: TextStyle(
-                color: Colors.white38,
-                letterSpacing: 2,
-                fontSize: 11,
+                color: Colors.white30,
+                fontSize: 9,
+                letterSpacing: 1.5,
               ),
             ),
           ),
@@ -133,169 +179,50 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _header() {
-    return Row(
-      children: [
-        const Icon(
-          Icons.shield_moon,
-          color: red,
-          size: 38,
-        ),
-        const SizedBox(width: 10),
-        const Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'RKAAN',
-                style: TextStyle(
-                  fontSize: 23,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 3,
-                ),
-              ),
-              Text(
-                'ESPORTS',
-                style: TextStyle(
-                  color: red,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 4,
-                  fontSize: 11,
-                ),
-              ),
-            ],
-          ),
-        ),
-        IconButton(
-          onPressed: () {},
-          icon: const Icon(
-            Icons.notifications_none,
-            color: Colors.white,
-            size: 27,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _walletCard() {
+  Widget _welcomeCard() {
     return Container(
-      padding: const EdgeInsets.all(19),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [
-            Color(0xFF5D090F),
-            Color(0xFF220609),
-            Color(0xFF171717),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(17),
-        border: Border.all(color: red.withOpacity(0.5)),
-      ),
-      child: Row(
-        children: [
-          const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'WALLET BALANCE',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  '₹0.00',
-                  style: TextStyle(
-                    fontSize: 29,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  'Demo balance',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Colors.white54,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          ElevatedButton.icon(
-            onPressed: () {},
-            icon: const Icon(Icons.add, size: 18),
-            label: const Text('ADD'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: red,
-              foregroundColor: Colors.white,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _heroBanner() {
-    return Container(
-      height: 175,
       width: double.infinity,
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(21),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(17),
         gradient: const LinearGradient(
           colors: [
-            Color(0xFF790D16),
-            Color(0xFF26070B),
-            Color(0xFF111111),
+            Color(0xFF9B0B17),
+            Color(0xFF49070D),
+            Color(0xFF191919),
           ],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         border: Border.all(color: red.withOpacity(0.5)),
       ),
-      child: Stack(
+      child: const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Positioned(
-            right: -8,
-            bottom: -20,
-            child: Icon(
-              Icons.military_tech,
-              size: 140,
-              color: Colors.white.withOpacity(0.07),
+          Text(
+            'WELCOME TO',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+              letterSpacing: 2,
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Text(
-                'ENTER THE BATTLEFIELD',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Compete. Conquer. Rise.',
-                style: TextStyle(color: Colors.white70),
-              ),
-              const SizedBox(height: 17),
-              ElevatedButton(
-                onPressed: () {
-                  setState(() => selectedIndex = 1);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: red,
-                  foregroundColor: Colors.white,
-                ),
-                child: const Text('EXPLORE TOURNAMENTS'),
-              ),
-            ],
+          SizedBox(height: 7),
+          Text(
+            'RKAAN ESPORTS',
+            style: TextStyle(
+              fontSize: 25,
+              fontWeight: FontWeight.w900,
+              letterSpacing: 1,
+            ),
+          ),
+          SizedBox(height: 9),
+          Text(
+            'Your battlefield. Your legacy.',
+            style: TextStyle(
+              color: Colors.white70,
+              fontSize: 12,
+            ),
           ),
         ],
       ),
@@ -305,89 +232,102 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _sectionTitle(String title) {
     return Row(
       children: [
-        Container(
-          width: 4,
-          height: 20,
-          color: red,
-        ),
+        Container(width: 4, height: 19, color: red),
         const SizedBox(width: 10),
         Text(
           title,
           style: const TextStyle(
-            fontSize: 14,
             fontWeight: FontWeight.w900,
-            letterSpacing: 1.2,
+            fontSize: 13,
+            letterSpacing: 1,
           ),
         ),
       ],
     );
   }
 
-  Widget _quickActions() {
-    final actions = [
-      ['Tournaments', Icons.emoji_events],
-      ['My Matches', Icons.sports_esports],
-      ['Wallet', Icons.account_balance_wallet],
-      ['Leaderboard', Icons.leaderboard],
-    ];
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: actions.length,
-      gridDelegate:
-          const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 4,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 8,
-        childAspectRatio: 0.85,
-      ),
-      itemBuilder: (context, index) {
-        return GestureDetector(
-          onTap: () {
-            setState(() {
-              selectedIndex = index == 0
-                  ? 1
-                  : index == 1
-                      ? 2
-                      : 3;
-            });
-          },
-          child: Container(
-            decoration: BoxDecoration(
-              color: card,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  actions[index][1] as IconData,
-                  color: red,
-                  size: 26,
-                ),
-                const SizedBox(height: 9),
-                Text(
-                  actions[index][0] as String,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 9),
-                ),
-              ],
-            ),
+  Widget _quickActions(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _actionCard(
+            context,
+            Icons.emoji_events,
+            'Tournaments',
+            1,
           ),
-        );
-      },
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _actionCard(
+            context,
+            Icons.sports_esports,
+            'My Matches',
+            2,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _actionCard(
+            context,
+            Icons.account_balance_wallet,
+            'Wallet',
+            3,
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _tournamentCard(Map<String, String> tournament) {
+  Widget _actionCard(
+    BuildContext context,
+    IconData icon,
+    String title,
+    int index,
+  ) {
+    return InkWell(
+      onTap: () {
+        final homeState =
+            context.findAncestorStateOfType<_HomeScreenState>();
+
+        homeState?.setState(() {
+          homeState.selectedIndex = index;
+        });
+      },
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        height: 100,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: card,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white10),
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: red, size: 27),
+            const SizedBox(height: 9),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _featuredTournament(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(17),
       decoration: BoxDecoration(
         color: card,
-        borderRadius: BorderRadius.circular(15),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white12),
       ),
       child: Column(
@@ -396,82 +336,84 @@ class _HomeScreenState extends State<HomeScreen> {
           Row(
             children: [
               const Icon(
-                Icons.sports_esports,
+                Icons.military_tech,
                 color: red,
-                size: 28,
+                size: 30,
               ),
               const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      tournament['name']!,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                      ),
-                    ),
-                    Text(
-                      tournament['type']!,
-                      style: const TextStyle(
-                        color: Colors.white54,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ],
+              const Expanded(
+                child: Text(
+                  'SOLO BATTLE',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 15,
+                  ),
                 ),
               ),
-              const Icon(Icons.chevron_right, color: Colors.white54),
-            ],
-          ),
-          const Divider(color: Colors.white12, height: 25),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _info('ENTRY FEE', tournament['entry']!),
-              _info('PRIZE POOL', tournament['prize']!),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                tournament['slots']!,
-                style: const TextStyle(
-                  color: Colors.white60,
-                  fontSize: 10,
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 5,
                 ),
-              ),
-              Text(
-                tournament['time']!,
-                style: const TextStyle(
-                  color: red,
-                  fontSize: 10,
-                  fontWeight: FontWeight.bold,
+                decoration: BoxDecoration(
+                  color: Colors.green.withOpacity(0.15),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: const Text(
+                  'DEMO',
+                  style: TextStyle(
+                    color: Colors.greenAccent,
+                    fontSize: 9,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 14),
+          const Text(
+            'BGMI • SOLO • ERANGEL',
+            style: TextStyle(
+              color: Colors.white54,
+              fontSize: 11,
+            ),
+          ),
+          const SizedBox(height: 15),
+          const Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              _TournamentValue(label: 'ENTRY FEE', value: '₹30'),
+              _TournamentValue(label: 'PRIZE POOL', value: '₹1,000'),
+              _TournamentValue(label: 'PLAYERS', value: '42/100'),
+            ],
+          ),
+          const SizedBox(height: 17),
           SizedBox(
             width: double.infinity,
-            child: OutlinedButton(
+            height: 43,
+            child: ElevatedButton(
               onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Tournament registration will be available later.',
-                    ),
-                  ),
-                );
+                final homeState =
+                    context.findAncestorStateOfType<_HomeScreenState>();
+
+                homeState?.setState(() {
+                  homeState.selectedIndex = 1;
+                });
               },
-              style: OutlinedButton.styleFrom(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: red,
                 foregroundColor: Colors.white,
-                side: const BorderSide(color: red),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(9),
+                ),
               ),
-              child: const Text('VIEW TOURNAMENT'),
+              child: const Text(
+                'EXPLORE TOURNAMENTS',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 11,
+                ),
+              ),
             ),
           ),
         ],
@@ -479,7 +421,58 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _info(String label, String value) {
+  Widget _featureRow(IconData icon, String title, String subtitle) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, color: red, size: 25),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(
+                  subtitle,
+                  style: const TextStyle(
+                    color: Colors.white54,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TournamentValue extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _TournamentValue({
+    required this.label,
+    required this.value,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -494,39 +487,11 @@ class _HomeScreenState extends State<HomeScreen> {
         Text(
           value,
           style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w900,
+            fontSize: 13,
           ),
         ),
       ],
-    );
-  }
-
-  Widget _buildPlaceholder(String title) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          const Icon(
-            Icons.construction,
-            color: red,
-            size: 55,
-          ),
-          const SizedBox(height: 15),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'This screen is under development.',
-            style: TextStyle(color: Colors.white54),
-          ),
-        ],
-      ),
     );
   }
 }

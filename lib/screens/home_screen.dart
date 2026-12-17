@@ -5,6 +5,7 @@ import 'tournament_screen.dart';
 import 'my_matches_screen.dart';
 import 'wallet_screen.dart';
 import 'profile_screen.dart';
+import 'notifications_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -16,7 +17,6 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   static const red = Color(0xFFE50914);
   static const background = Color(0xFF090909);
-  static const card = Color(0xFF191919);
 
   int selectedIndex = 0;
 
@@ -36,6 +36,21 @@ class _HomeScreenState extends State<HomeScreen> {
     'MY PROFILE',
   ];
 
+  void openTab(int index) {
+    setState(() {
+      selectedIndex = index;
+    });
+  }
+
+  void openNotifications() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const NotificationsScreen(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -53,14 +68,11 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         actions: [
           IconButton(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Notifications will be enabled later.'),
-                ),
-              );
-            },
-            icon: const Icon(Icons.notifications_none),
+            onPressed: openNotifications,
+            icon: const Icon(
+              Icons.notifications_none,
+              color: Colors.white,
+            ),
           ),
         ],
       ),
@@ -77,11 +89,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: BottomNavigationBar(
           currentIndex: selectedIndex,
-          onTap: (index) {
-            setState(() {
-              selectedIndex = index;
-            });
-          },
+          onTap: openTab,
           type: BottomNavigationBarType.fixed,
           backgroundColor: const Color(0xFF151515),
           selectedItemColor: red,
@@ -127,6 +135,13 @@ class DashboardPage extends StatelessWidget {
 
   static const red = Color(0xFFE50914);
   static const card = Color(0xFF191919);
+
+  void openTab(BuildContext context, int index) {
+    final homeState =
+        context.findAncestorStateOfType<_HomeScreenState>();
+
+    homeState?.openTab(index);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -286,14 +301,7 @@ class DashboardPage extends StatelessWidget {
     int index,
   ) {
     return InkWell(
-      onTap: () {
-        final homeState =
-            context.findAncestorStateOfType<_HomeScreenState>();
-
-        homeState?.setState(() {
-          homeState.selectedIndex = index;
-        });
-      },
+      onTap: () => openTab(context, index),
       borderRadius: BorderRadius.circular(12),
       child: Container(
         height: 100,
@@ -392,14 +400,7 @@ class DashboardPage extends StatelessWidget {
             width: double.infinity,
             height: 43,
             child: ElevatedButton(
-              onPressed: () {
-                final homeState =
-                    context.findAncestorStateOfType<_HomeScreenState>();
-
-                homeState?.setState(() {
-                  homeState.selectedIndex = 1;
-                });
-              },
+              onPressed: () => openTab(context, 1),
               style: ElevatedButton.styleFrom(
                 backgroundColor: red,
                 foregroundColor: Colors.white,
@@ -421,7 +422,11 @@ class DashboardPage extends StatelessWidget {
     );
   }
 
-  Widget _featureRow(IconData icon, String title, String subtitle) {
+  Widget _featureRow(
+    IconData icon,
+    String title,
+    String subtitle,
+  ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),

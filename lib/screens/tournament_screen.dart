@@ -246,8 +246,15 @@ class _TournamentScreenState extends State<TournamentScreen> {
                 Navigator.push(
                   context,
                   MaterialPageRoute(
-                    builder: (context) =>
-                        const TournamentDetailsScreen(),
+                    builder: (context) => TournamentDetailsScreen(
+                      tournamentName: tournament['name']!,
+                      mode: tournament['mode']!,
+                      mapName: tournament['map']!,
+                      entryFee: tournament['entry']!,
+                      prizePool: tournament['prize']!,
+                      players: tournament['players']!,
+                      status: tournament['status']!,
+                    ),
                   ),
                 );
               },

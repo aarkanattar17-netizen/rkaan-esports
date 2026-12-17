@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 class ProfileScreen extends StatelessWidget {
@@ -11,30 +12,25 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: background,
-      appBar: AppBar(
-        backgroundColor: background,
-        elevation: 0,
-        title: const Text(
-          'MY PROFILE',
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            fontSize: 17,
-            letterSpacing: 1.5,
-          ),
-        ),
-        actions: [
-          IconButton(
-            onPressed: () {
-              _showMessage(context, 'Profile editing will be enabled later.');
-            },
-            icon: const Icon(Icons.edit_outlined),
-          ),
-        ],
-      ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
         child: Column(
           children: [
+            Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(
+                onPressed: () {
+                  _showMessage(
+                    context,
+                    'Profile editing will be enabled later.',
+                  );
+                },
+                icon: const Icon(
+                  Icons.edit_outlined,
+                  color: Colors.white,
+                ),
+              ),
+            ),
             _profileHeader(),
             const SizedBox(height: 25),
             _sectionTitle('PLAYER INFORMATION'),
@@ -251,7 +247,10 @@ class ProfileScreen extends StatelessWidget {
     String subtitle,
   ) {
     return ListTile(
-      onTap: () => _showMessage(context, '$title will be available later.'),
+      onTap: () => _showMessage(
+        context,
+        '$title will be available later.',
+      ),
       leading: Icon(icon, color: red),
       title: Text(
         title,

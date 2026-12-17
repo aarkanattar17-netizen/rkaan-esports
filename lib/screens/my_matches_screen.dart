@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 
 class MyMatchesScreen extends StatefulWidget {
@@ -31,43 +32,40 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: background,
-      appBar: AppBar(
-        backgroundColor: background,
-        elevation: 0,
-        title: const Text(
-          'MY MATCHES',
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1.5,
-            fontSize: 17,
-          ),
-        ),
-        bottom: TabBar(
-          controller: _tabController,
-          indicatorColor: red,
-          indicatorWeight: 3,
-          labelColor: Colors.white,
-          unselectedLabelColor: Colors.white54,
-          tabs: const [
-            Tab(text: 'LIVE'),
-            Tab(text: 'UPCOMING'),
-            Tab(text: 'COMPLETED'),
-          ],
-        ),
-      ),
-      body: TabBarView(
-        controller: _tabController,
+      body: Column(
         children: [
-          _emptyState(
-            Icons.sensors,
-            'NO LIVE MATCHES',
-            'Your ongoing matches will appear here.',
+          Material(
+            color: background,
+            child: TabBar(
+              controller: _tabController,
+              indicatorColor: red,
+              indicatorWeight: 3,
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.white54,
+              tabs: const [
+                Tab(text: 'LIVE'),
+                Tab(text: 'UPCOMING'),
+                Tab(text: 'COMPLETED'),
+              ],
+            ),
           ),
-          _upcomingMatches(),
-          _emptyState(
-            Icons.emoji_events_outlined,
-            'NO COMPLETED MATCHES',
-            'Your match history and results will appear here.',
+          Expanded(
+            child: TabBarView(
+              controller: _tabController,
+              children: [
+                _emptyState(
+                  Icons.sensors,
+                  'NO LIVE MATCHES',
+                  'Your ongoing matches will appear here.',
+                ),
+                _upcomingMatches(),
+                _emptyState(
+                  Icons.emoji_events_outlined,
+                  'NO COMPLETED MATCHES',
+                  'Your match history and results will appear here.',
+                ),
+              ],
+            ),
           ),
         ],
       ),

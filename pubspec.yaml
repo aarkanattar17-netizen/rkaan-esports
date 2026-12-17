@@ -19,8 +19,4 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
-
-  assets:
-    - assets/images/rkaan_login_hero.png
-    - assets/images/rkaan_signup_hero.png
-    
+  

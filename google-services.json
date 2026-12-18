@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "265251260163",
+    "project_id": "rkaan-esports",
+    "storage_bucket": "rkaan-esports.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:265251260163:android:7356a0e330c0304ee20b36",
+        "android_client_info": {
+          "package_name": "com.rkaan.rkaan_esports"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCIFb33un-IPCuw_S8YWoUdZUE_jrspC_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

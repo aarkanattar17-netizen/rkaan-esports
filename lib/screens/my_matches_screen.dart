@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
-import '../services/registration_storage.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class MyMatchesScreen extends StatefulWidget {
   const MyMatchesScreen({super.key});
@@ -17,93 +18,10 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   static const background = Color(0xFF090909);
   static const card = Color(0xFF191919);
 
-  List<Map<String, dynamic>> registrations = [];
-  bool isLoading = true;
-
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _loadRegistrations();
-  }
-
-  Future<void> _loadRegistrations() async {
-    try {
-      final saved = await RegistrationStorage.getRegistrations();
-
-      if (!mounted) return;
-
-      setState(() {
-        registrations = saved;
-        isLoading = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => isLoading = false);
-    }
-  }
-
-  Future<void> _cancelRegistration(String tournamentName) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: card,
-        title: const Text(
-          'Cancel Registration?',
-          style: TextStyle(color: Colors.white),
-        ),
-        content: Text(
-          'Are you sure you want to remove your registration for '
-          '$tournamentName from this device?',
-          style: const TextStyle(color: Colors.white70),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text(
-              'KEEP',
-              style: TextStyle(color: Colors.white70),
-            ),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text(
-              'CANCEL REGISTRATION',
-              style: TextStyle(color: red),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    if (confirm != true) return;
-
-    try {
-      final removed =
-          await RegistrationStorage.removeRegistration(tournamentName);
-
-      if (!mounted) return;
-
-      if (removed) {
-        await _loadRegistrations();
-
-        if (!mounted) return;
-
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Registration removed from this device.'),
-          ),
-        );
-      }
-    } catch (_) {
-      if (!mounted) return;
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not remove registration. Please try again.'),
-        ),
-      );
-    }
   }
 
   @override
@@ -157,68 +75,119 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   }
 
   Widget _upcomingMatches() {
-    if (isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: red),
-      );
-    }
+    final user = FirebaseAuth.instance.currentUser;
 
-    if (registrations.isEmpty) {
+    if (user == null) {
       return _emptyState(
-        Icons.event_note,
-        'NO UPCOMING REGISTRATIONS',
-        'Your saved tournament registrations will appear here.',
+        Icons.lock_outline,
+        'LOGIN REQUIRED',
+        'Please log in to view your registrations.',
       );
     }
 
-    return RefreshIndicator(
-      color: red,
-      backgroundColor: card,
-      onRefresh: _loadRegistrations,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(bottom: 14),
-            child: Text(
-              'YOUR REGISTRATIONS',
-              style: TextStyle(
-                color: Colors.white54,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 1,
+    final registrationsStream = FirebaseFirestore.instance
+        .collection('tournament_registrations')
+        .where('userId', isEqualTo: user.uid)
+        .snapshots();
+
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: registrationsStream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          debugPrint('My Matches Firebase error: ${snapshot.error}');
+
+          return _emptyState(
+            Icons.error_outline,
+            'COULD NOT LOAD MATCHES',
+            'Please check your connection and try again.',
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(color: red),
+          );
+        }
+
+        final registrations = snapshot.data?.docs ?? [];
+
+        if (registrations.isEmpty) {
+          return _emptyState(
+            Icons.event_note,
+            'NO UPCOMING REGISTRATIONS',
+            'Your saved tournament registrations will appear here.',
+          );
+        }
+
+        final items = registrations
+            .map((document) => document.data())
+            .toList();
+
+        items.sort((a, b) {
+          final aDate = _dateValue(a['registeredAt']);
+          final bDate = _dateValue(b['registeredAt']);
+          return bDate.compareTo(aDate);
+        });
+
+        return RefreshIndicator(
+          color: red,
+          backgroundColor: card,
+          onRefresh: () async {
+            await FirebaseFirestore.instance
+                .collection('tournament_registrations')
+                .where('userId', isEqualTo: user.uid)
+                .get(const GetOptions(source: Source.server));
+          },
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 14),
+                child: Text(
+                  'YOUR FIREBASE REGISTRATIONS',
+                  style: TextStyle(
+                    color: Colors.white54,
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
               ),
-            ),
-          ),
-          ...registrations.map(_registrationCard),
-          const SizedBox(height: 20),
-          const Center(
-            child: Text(
-              'LOCAL REGISTRATION PREVIEW • NO MATCH SLOT CONFIRMED',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white38,
-                fontSize: 9,
-                letterSpacing: 0.5,
+              ...items.map(_registrationCard),
+              const SizedBox(height: 20),
+              const Center(
+                child: Text(
+                  'REGISTRATION SAVED • MATCH SLOT NOT YET CONFIRMED',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Colors.white38,
+                    fontSize: 9,
+                    letterSpacing: 0.5,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
   Widget _registrationCard(Map<String, dynamic> registration) {
-    final name = registration['tournamentName']?.toString() ?? 'Tournament';
+    final name =
+        registration['tournamentName']?.toString() ?? 'Tournament';
     final mode = registration['mode']?.toString() ?? 'N/A';
     final mapName = registration['mapName']?.toString() ?? 'N/A';
     final username = registration['username']?.toString() ?? 'N/A';
-    final characterId = registration['characterId']?.toString() ?? 'N/A';
-    final status = registration['status']?.toString() ?? 'Registered';
-    final registeredAt = _formatDate(
-      registration['registeredAt']?.toString(),
-    );
+    final characterId =
+        registration['characterId']?.toString() ?? 'N/A';
+    final status =
+        registration['status']?.toString() ?? 'Registered';
+    final entryFee = registration['entryFee']?.toString() ?? 'N/A';
+    final prizePool = registration['prizePool']?.toString() ?? 'N/A';
+
+    final registeredAt = _formatDate(registration['registeredAt']);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -233,7 +202,11 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
         children: [
           Row(
             children: [
-              const Icon(Icons.sports_esports, color: red, size: 25),
+              const Icon(
+                Icons.sports_esports,
+                color: red,
+                size: 25,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -269,25 +242,26 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
           _detailRow(Icons.calendar_month, 'REGISTERED ON', registeredAt),
           const SizedBox(height: 12),
           _detailRow(Icons.verified, 'STATUS', status),
-          const SizedBox(height: 18),
-          SizedBox(
+          const SizedBox(height: 12),
+          _detailRow(Icons.payments_outlined, 'ENTRY FEE', entryFee),
+          const SizedBox(height: 12),
+          _detailRow(Icons.emoji_events_outlined, 'PRIZE POOL', prizePool),
+          const SizedBox(height: 16),
+          Container(
             width: double.infinity,
-            height: 43,
-            child: OutlinedButton(
-              onPressed: () => _cancelRegistration(name),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: red,
-                side: const BorderSide(color: red),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(9),
-                ),
-              ),
-              child: const Text(
-                'CANCEL REGISTRATION',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 11,
-                ),
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.04),
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: const Text(
+              'Your registration is saved. The official match slot '
+              'will be confirmed separately.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.white60,
+                fontSize: 10,
               ),
             ),
           ),
@@ -296,14 +270,23 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     );
   }
 
-  String _formatDate(String? value) {
-    if (value == null) return 'Not available';
+  DateTime _dateValue(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) {
+      return DateTime.tryParse(value) ?? DateTime(2000);
+    }
+    return DateTime(2000);
+  }
 
-    final date = DateTime.tryParse(value);
-    if (date == null) return 'Not available';
+  String _formatDate(dynamic value) {
+    final date = _dateValue(value);
+
+    if (date.year == 2000) return 'Not available';
 
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
+
     return '$day/$month/${date.year}';
   }
 

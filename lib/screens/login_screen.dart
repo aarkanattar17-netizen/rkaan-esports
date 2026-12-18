@@ -1,5 +1,8 @@
 
 import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'home_screen.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -15,28 +18,32 @@ class _LoginScreenState extends State<LoginScreen> {
   static const Color panel = Color(0xFF101014);
 
   final formKey = GlobalKey<FormState>();
-  final phoneController = TextEditingController();
+
+  final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final nameController = TextEditingController();
-  final emailController = TextEditingController();
+  final phoneController = TextEditingController();
   final confirmController = TextEditingController();
 
   bool isLogin = true;
   bool rememberMe = true;
   bool hidePassword = true;
   bool hideConfirmPassword = true;
+  bool isLoading = false;
 
   @override
   void dispose() {
-    phoneController.dispose();
+    emailController.dispose();
     passwordController.dispose();
     nameController.dispose();
-    emailController.dispose();
+    phoneController.dispose();
     confirmController.dispose();
     super.dispose();
   }
 
   void showMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         backgroundColor: panel,
@@ -45,15 +52,131 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  void continueToHome() {
+  Future<void> handleAuthentication() async {
+    if (isLoading) return;
     if (!formKey.currentState!.validate()) return;
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(
-        builder: (_) => const HomeScreen(),
-      ),
-    );
+    setState(() => isLoading = true);
+
+    final email = emailController.text.trim().toLowerCase();
+    final password = passwordController.text;
+
+    try {
+      if (isLogin) {
+        await FirebaseAuth.instance.signInWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+      } else {
+        final credential = await FirebaseAuth.instance
+            .createUserWithEmailAndPassword(
+          email: email,
+          password: password,
+        );
+
+        final user = credential.user;
+
+        if (user == null) {
+          throw Exception('Account creation failed. Please try again.');
+        }
+
+        await user.updateDisplayName(nameController.text.trim());
+
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .set({
+          'uid': user.uid,
+          'name': nameController.text.trim(),
+          'email': email,
+          'phone': phoneController.text.trim(),
+          'role': 'player',
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+
+      if (!mounted) return;
+
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(
+          builder: (_) => const HomeScreen(),
+        ),
+        (route) => false,
+      );
+    } on FirebaseAuthException catch (e) {
+      String message;
+
+      switch (e.code) {
+        case 'email-already-in-use':
+          message = 'This email is already registered. Please log in.';
+          break;
+        case 'invalid-email':
+          message = 'Please enter a valid email address.';
+          break;
+        case 'weak-password':
+          message = 'Please choose a stronger password.';
+          break;
+        case 'user-not-found':
+        case 'invalid-credential':
+          message = 'Incorrect email or password.';
+          break;
+        case 'wrong-password':
+          message = 'Incorrect password.';
+          break;
+        case 'user-disabled':
+          message = 'This account has been disabled.';
+          break;
+        case 'too-many-requests':
+          message = 'Too many attempts. Please try again later.';
+          break;
+        case 'network-request-failed':
+          message = 'Network error. Check your internet connection.';
+          break;
+        case 'operation-not-allowed':
+          message = 'Email/Password sign-in is not enabled in Firebase.';
+          break;
+        default:
+          message = e.message ?? 'Authentication failed. Please try again.';
+      }
+
+      showMessage(message);
+    } on FirebaseException catch (e) {
+      showMessage(
+        'Account authentication succeeded, but profile saving failed. '
+        'Please check your Firestore setup. (${e.code})',
+      );
+    } catch (e) {
+      showMessage('Something went wrong. Please try again.');
+    } finally {
+      if (mounted) {
+        setState(() => isLoading = false);
+      }
+    }
+  }
+
+  Future<void> resetPassword() async {
+    final email = emailController.text.trim().toLowerCase();
+
+    if (email.isEmpty ||
+        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+      showMessage('Enter your email address first.');
+      return;
+    }
+
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      showMessage('Password reset email sent. Check your inbox.');
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'user-not-found') {
+        showMessage('No account found with this email.');
+      } else {
+        showMessage(e.message ?? 'Could not send reset email.');
+      }
+    } catch (_) {
+      showMessage('Something went wrong. Please try again.');
+    }
   }
 
   @override
@@ -286,14 +409,14 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
 
           _field(
-            controller: phoneController,
-            hint: 'Mobile Number',
-            icon: Icons.phone_android,
-            keyboardType: TextInputType.phone,
+            controller: emailController,
+            hint: 'Email Address',
+            icon: Icons.mail_outline,
+            keyboardType: TextInputType.emailAddress,
             validator: (value) {
-              if (value == null ||
-                  !RegExp(r'^[0-9]{10}$').hasMatch(value.trim())) {
-                return 'Enter a valid 10-digit mobile number';
+              final email = value?.trim() ?? '';
+              if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+                return 'Enter a valid email address';
               }
               return null;
             },
@@ -302,10 +425,17 @@ class _LoginScreenState extends State<LoginScreen> {
           if (!isLogin) ...[
             const SizedBox(height: 12),
             _field(
-              controller: emailController,
-              hint: 'Email Address (Optional)',
-              icon: Icons.mail_outline,
-              keyboardType: TextInputType.emailAddress,
+              controller: phoneController,
+              hint: 'Mobile Number',
+              icon: Icons.phone_android,
+              keyboardType: TextInputType.phone,
+              validator: (value) {
+                if (value == null ||
+                    !RegExp(r'^[6-9][0-9]{9}$').hasMatch(value.trim())) {
+                  return 'Enter a valid 10-digit mobile number';
+                }
+                return null;
+              },
             ),
           ],
 
@@ -318,9 +448,7 @@ class _LoginScreenState extends State<LoginScreen> {
             obscure: hidePassword,
             suffix: IconButton(
               onPressed: () {
-                setState(() {
-                  hidePassword = !hidePassword;
-                });
+                setState(() => hidePassword = !hidePassword);
               },
               icon: Icon(
                 hidePassword
@@ -346,9 +474,9 @@ class _LoginScreenState extends State<LoginScreen> {
               obscure: hideConfirmPassword,
               suffix: IconButton(
                 onPressed: () {
-                  setState(() {
-                    hideConfirmPassword = !hideConfirmPassword;
-                  });
+                  setState(
+                    () => hideConfirmPassword = !hideConfirmPassword,
+                  );
                 },
                 icon: Icon(
                   hideConfirmPassword
@@ -377,9 +505,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   value: rememberMe,
                   activeColor: red,
                   onChanged: (value) {
-                    setState(() {
-                      rememberMe = value ?? false;
-                    });
+                    setState(() => rememberMe = value ?? false);
                   },
                 ),
                 const Text(
@@ -388,11 +514,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const Spacer(),
                 TextButton(
-                  onPressed: () {
-                    showMessage(
-                      'Password recovery will be enabled later.',
-                    );
-                  },
+                  onPressed: isLoading ? null : resetPassword,
                   child: const Text(
                     'Forgot Password?',
                     style: TextStyle(color: red),
@@ -423,11 +545,14 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
               GestureDetector(
-                onTap: () {
-                  setState(() {
-                    isLogin = !isLogin;
-                  });
-                },
+                onTap: isLoading
+                    ? null
+                    : () {
+                        setState(() {
+                          isLogin = !isLogin;
+                          formKey.currentState?.reset();
+                        });
+                      },
                 child: Text(
                   isLogin ? 'Sign Up →' : 'Login →',
                   style: const TextStyle(
@@ -490,11 +615,7 @@ class _LoginScreenState extends State<LoginScreen> {
           color: Colors.white54,
           fontSize: 14,
         ),
-        prefixIcon: Icon(
-          icon,
-          color: Colors.white,
-          size: 22,
-        ),
+        prefixIcon: Icon(icon, color: Colors.white, size: 22),
         suffixIcon: suffix,
         filled: true,
         fillColor: const Color(0xFF151519),
@@ -504,22 +625,15 @@ class _LoginScreenState extends State<LoginScreen> {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(
-            color: Color(0xFF48484E),
-          ),
+          borderSide: const BorderSide(color: Color(0xFF48484E)),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(
-            color: Color(0xFF48484E),
-          ),
+          borderSide: const BorderSide(color: Color(0xFF48484E)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(15),
-          borderSide: const BorderSide(
-            color: red,
-            width: 1.5,
-          ),
+          borderSide: const BorderSide(color: red, width: 1.5),
         ),
         errorStyle: const TextStyle(fontSize: 10),
       ),
@@ -547,118 +661,18 @@ class _LoginScreenState extends State<LoginScreen> {
           ],
         ),
         child: ElevatedButton(
-          onPressed: continueToHome,
+          onPressed: isLoading ? null : handleAuthentication,
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.transparent,
+            disabledBackgroundColor: Colors.transparent,
             shadowColor: Colors.transparent,
             foregroundColor: Colors.white,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(15),
             ),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                isLogin ? 'Login' : 'Sign Up',
-                style: const TextStyle(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(width: 14),
-              const Icon(Icons.arrow_forward, size: 24),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _orDivider() {
-    return const Row(
-      children: [
-        Expanded(child: Divider(color: Colors.white30)),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14),
-          child: Text(
-            'or',
-            style: TextStyle(color: Colors.white70),
-          ),
-        ),
-        Expanded(child: Divider(color: Colors.white30)),
-      ],
-    );
-  }
-
-  Widget _socialButtons() {
-    return Row(
-      children: [
-        Expanded(
-          child: _socialButton(
-            label: 'Google',
-            child: const Text(
-              'G',
-              style: TextStyle(
-                color: Color(0xFF4285F4),
-                fontSize: 27,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _socialButton(
-            label: 'Apple',
-            child: const Icon(
-              Icons.apple,
-              color: Colors.white,
-              size: 29,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _socialButton(
-            label: 'Facebook',
-            child: const Text(
-              'f',
-              style: TextStyle(
-                color: Color(0xFF1877F2),
-                fontSize: 28,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _socialButton({
-    required String label,
-    required Widget child,
-  }) {
-    return SizedBox(
-      height: 55,
-      child: OutlinedButton(
-        onPressed: () {
-          showMessage(
-            '$label sign-in will be enabled after authentication setup.',
-          );
-        },
-        style: OutlinedButton.styleFrom(
-          backgroundColor: const Color(0xFF151519),
-          side: const BorderSide(
-            color: Color(0xFF48484E),
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-        ),
-        child: child,
-      ),
-    );
-  }
-}
+          child: isLoading
+              ? const SizedBox(
+                  height: 23,
+                  width: 23,
+      

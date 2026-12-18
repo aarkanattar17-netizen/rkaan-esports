@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import 'tournament_registration_screen.dart';
 
 class TournamentDetailsScreen extends StatelessWidget {
   final String tournamentName;
@@ -302,24 +303,16 @@ class TournamentDetailsScreen extends StatelessWidget {
       height: 53,
       child: ElevatedButton(
         onPressed: () {
-          showDialog(
-            context: context,
-            builder: (context) => AlertDialog(
-              backgroundColor: card,
-              title: const Text('Registration Preview'),
-              content: const Text(
-                'Registration and payments are not active in this demo. '
-                'They will be considered after legal and payment approvals.',
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => TournamentRegistrationScreen(
+                tournamentName: tournamentName,
+                mode: mode,
+                mapName: mapName,
+                entryFee: entryFee,
+                prizePool: prizePool,
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text(
-                    'OK',
-                    style: TextStyle(color: red),
-                  ),
-                ),
-              ],
             ),
           );
         },

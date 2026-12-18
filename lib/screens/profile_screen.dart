@@ -12,7 +12,234 @@ class ProfileScreen extends StatelessWidget {
   static const background = Color(0xFF090909);
   static const card = Color(0xFF191919);
 
-  Future<void> _logout(BuildContext context) async {
+  static void showMessage(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: card,
+        content: Text(message),
+      ),
+    );
+  }
+
+  Future<void> editProfile(
+    BuildContext context,
+    User user,
+    Map<String, dynamic> data,
+  ) async {
+    final nameController = TextEditingController(
+      text: data['name'] ?? user.displayName ?? '',
+    );
+    final phoneController = TextEditingController(
+      text: data['phone'] ?? '',
+    );
+    final bgmiController = TextEditingController(
+      text: data['bgmiUsername'] ?? '',
+    );
+    final bgmiIdController = TextEditingController(
+      text: data['bgmiCharacterId'] ?? '',
+    );
+
+    final formKey = GlobalKey<FormState>();
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) {
+        bool saving = false;
+
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: card,
+              title: const Text(
+                'EDIT PROFILE',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  fontSize: 17,
+                ),
+              ),
+              content: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _editField(
+                        nameController,
+                        'Full Name',
+                        Icons.person_outline,
+                        (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Enter your name';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      _editField(
+                        phoneController,
+                        'Mobile Number',
+                        Icons.phone_android,
+                        (value) {
+                          if (value == null ||
+                              !RegExp(r'^[6-9][0-9]{9}$')
+                                  .hasMatch(value.trim())) {
+                            return 'Enter a valid 10-digit number';
+                          }
+                          return null;
+                        },
+                        keyboardType: TextInputType.phone,
+                      ),
+                      const SizedBox(height: 14),
+                      _editField(
+                        bgmiController,
+                        'BGMI Username',
+                        Icons.sports_esports,
+                        (value) {
+                          if (value == null || value.trim().isEmpty) {
+                            return 'Enter your BGMI username';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      _editField(
+                        bgmiIdController,
+                        'BGMI Character ID',
+                        Icons.tag,
+                        (value) {
+                          if (value == null ||
+                              !RegExp(r'^\d{5,20}$')
+                                  .hasMatch(value.trim())) {
+                            return 'Enter a valid Character ID';
+                          }
+                          return null;
+                        },
+                        keyboardType: TextInputType.number,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: saving
+                      ? null
+                      : () => Navigator.pop(dialogContext),
+                  child: const Text(
+                    'CANCEL',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
+                ElevatedButton(
+                  onPressed: saving
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) {
+                            return;
+                          }
+
+                          setDialogState(() => saving = true);
+
+                          try {
+                            final newName = nameController.text.trim();
+
+                            await FirebaseFirestore.instance
+                                .collection('users')
+                                .doc(user.uid)
+                                .update({
+                              'name': newName,
+                              'phone': phoneController.text.trim(),
+                              'bgmiUsername': bgmiController.text.trim(),
+                              'bgmiCharacterId':
+                                  bgmiIdController.text.trim(),
+                              'updatedAt': FieldValue.serverTimestamp(),
+                            });
+
+                            await user.updateDisplayName(newName);
+
+                            if (dialogContext.mounted) {
+                              Navigator.pop(dialogContext);
+                            }
+
+                            if (context.mounted) {
+                              showMessage(
+                                context,
+                                'Profile updated successfully!',
+                              );
+                            }
+                          } catch (e) {
+                            setDialogState(() => saving = false);
+
+                            if (dialogContext.mounted) {
+                              showMessage(
+                                dialogContext,
+                                'Could not update profile. Check your connection.',
+                              );
+                            }
+                          }
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: red,
+                    foregroundColor: Colors.white,
+                  ),
+                  child: saving
+                      ? const SizedBox(
+                          height: 18,
+                          width: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('SAVE CHANGES'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    nameController.dispose();
+    phoneController.dispose();
+    bgmiController.dispose();
+    bgmiIdController.dispose();
+  }
+
+  static Widget _editField(
+    TextEditingController controller,
+    String label,
+    IconData icon,
+    String? Function(String?) validator, {
+    TextInputType keyboardType = TextInputType.text,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      validator: validator,
+      style: const TextStyle(color: Colors.white, fontSize: 13),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: const TextStyle(color: Colors.white70),
+        prefixIcon: Icon(icon, color: red, size: 20),
+        filled: true,
+        fillColor: const Color(0xFF101014),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: Colors.white24),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(11),
+          borderSide: const BorderSide(color: red),
+        ),
+      ),
+    );
+  }
+
+  Future<void> logout(BuildContext context) async {
     try {
       await FirebaseAuth.instance.signOut();
 
@@ -25,20 +252,11 @@ class ProfileScreen extends StatelessWidget {
         ),
         (route) => false,
       );
-    } catch (e) {
-      if (!context.mounted) return;
-
-      _showMessage(context, 'Could not logout. Please try again.');
+    } catch (_) {
+      if (context.mounted) {
+        showMessage(context, 'Could not logout. Please try again.');
+      }
     }
-  }
-
-  static void _showMessage(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: card,
-        content: Text(message),
-      ),
-    );
   }
 
   @override
@@ -66,21 +284,13 @@ class ProfileScreen extends StatelessWidget {
             ? (data['name'] as String).trim()
             : user.displayName ?? 'Player';
 
-        final email = (data['email'] as String?) ??
-            user.email ??
-            'Not added';
+        final email = data['email'] ?? user.email ?? 'Not added';
+        final phone = data['phone'] ?? 'Not added';
+        final bgmiUsername = data['bgmiUsername'] ?? 'Not linked';
+        final bgmiId = data['bgmiCharacterId'] ?? 'Not linked';
 
-        final phone = (data['phone'] as String?)?.trim().isNotEmpty == true
-            ? (data['phone'] as String).trim()
-            : 'Not added';
-
-        final bgmiUsername =
-            (data['bgmiUsername'] as String?) ?? 'Not linked';
-
-        final bgmiId = (data['bgmiCharacterId'] as String?) ??
-            'Not linked';
-
-        final playerId = 'RKAAN-${user.uid.substring(0, 8).toUpperCase()}';
+        final playerId =
+            'RKAAN-${user.uid.substring(0, 8).toUpperCase()}';
 
         if (snapshot.hasError) {
           return const Scaffold(
@@ -100,27 +310,17 @@ class ProfileScreen extends StatelessWidget {
                 Align(
                   alignment: Alignment.centerRight,
                   child: IconButton(
-                    onPressed: () {
-                      _showMessage(
-                        context,
-                        'Profile editing will be enabled next.',
-                      );
-                    },
+                    onPressed: () => editProfile(context, user, data),
                     icon: const Icon(
                       Icons.edit_outlined,
                       color: Colors.white,
                     ),
                   ),
                 ),
-
                 _profileHeader(name, playerId),
-
                 const SizedBox(height: 25),
-
                 _sectionTitle('PLAYER INFORMATION'),
-
                 const SizedBox(height: 12),
-
                 _infoCard(
                   name: name,
                   phone: phone,
@@ -128,21 +328,13 @@ class ProfileScreen extends StatelessWidget {
                   bgmiId: bgmiId,
                   email: email,
                 ),
-
                 const SizedBox(height: 25),
-
                 _sectionTitle('ACCOUNT SETTINGS'),
-
                 const SizedBox(height: 12),
-
                 _settingsList(context),
-
                 const SizedBox(height: 25),
-
                 _logoutButton(context),
-
                 const SizedBox(height: 25),
-
                 const Text(
                   'RKAAN ESPORTS • PLAYER PROFILE',
                   style: TextStyle(
@@ -182,10 +374,7 @@ class ProfileScreen extends StatelessWidget {
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(
-                color: Colors.white70,
-                width: 2,
-              ),
+              border: Border.all(color: Colors.white70, width: 2),
             ),
             child: const CircleAvatar(
               radius: 43,
@@ -197,9 +386,7 @@ class ProfileScreen extends StatelessWidget {
               ),
             ),
           ),
-
           const SizedBox(height: 14),
-
           Text(
             name,
             textAlign: TextAlign.center,
@@ -208,9 +395,7 @@ class ProfileScreen extends StatelessWidget {
               fontWeight: FontWeight.w900,
             ),
           ),
-
           const SizedBox(height: 6),
-
           SelectableText(
             playerId,
             style: const TextStyle(
@@ -219,9 +404,7 @@ class ProfileScreen extends StatelessWidget {
               letterSpacing: 1,
             ),
           ),
-
           const SizedBox(height: 15),
-
           Container(
             padding: const EdgeInsets.symmetric(
               horizontal: 15,
@@ -248,11 +431,7 @@ class ProfileScreen extends StatelessWidget {
   Widget _sectionTitle(String title) {
     return Row(
       children: [
-        Container(
-          width: 4,
-          height: 19,
-          color: red,
-        ),
+        Container(width: 4, height: 19, color: red),
         const SizedBox(width: 10),
         Text(
           title,
@@ -370,39 +549,36 @@ class ProfileScreen extends StatelessWidget {
   ) {
     return ListTile(
       onTap: () {
-        _showMessage(
-          context,
-          '$title will be available later.',
-        );
+        if (title == 'Edit Profile') {
+          final user = FirebaseAuth.instance.currentUser;
+          if (user != null) {
+            FirebaseFirestore.instance
+                .collection('users')
+                .doc(user.uid)
+                .get()
+                .then((document) {
+              if (context.mounted) {
+                editProfile(context, user, document.data() ?? {});
+              }
+            });
+          }
+        } else {
+          showMessage(context, '$title will be available later.');
+        }
       },
-      leading: const Icon(
-        Icons.circle,
-        color: Colors.transparent,
-        size: 0,
+      leading: Icon(icon, color: red),
+      title: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.bold,
+        ),
       ),
-      title: Row(
-        children: [
-          Icon(icon, color: red, size: 21),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(left: 33),
-        child: Text(
-          subtitle,
-          style: const TextStyle(
-            color: Colors.white54,
-            fontSize: 10,
-          ),
+      subtitle: Text(
+        subtitle,
+        style: const TextStyle(
+          color: Colors.white54,
+          fontSize: 10,
         ),
       ),
       trailing: const Icon(
@@ -426,9 +602,7 @@ class ProfileScreen extends StatelessWidget {
               content: const Text('Do you want to logout?'),
               actions: [
                 TextButton(
-                  onPressed: () {
-                    Navigator.pop(dialogContext);
-                  },
+                  onPressed: () => Navigator.pop(dialogContext),
                   child: const Text(
                     'CANCEL',
                     style: TextStyle(color: Colors.white70),
@@ -437,7 +611,7 @@ class ProfileScreen extends StatelessWidget {
                 TextButton(
                   onPressed: () {
                     Navigator.pop(dialogContext);
-                    _logout(context);
+                    logout(context);
                   },
                   child: const Text(
                     'LOGOUT',
@@ -448,10 +622,7 @@ class ProfileScreen extends StatelessWidget {
             ),
           );
         },
-        icon: const Icon(
-          Icons.logout,
-          color: red,
-        ),
+        icon: const Icon(Icons.logout, color: red),
         label: const Text(
           'LOGOUT',
           style: TextStyle(
@@ -488,36 +659,33 @@ class _ProfileInfoRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 17),
       child: Row(
         children: [
-          const SizedBox(
-            width: 19,
-            child: Icon(
-              Icons.circle,
-              color: Colors.transparent,
-              size: 0,
-            ),
-          ),
+          Icon(icon, color: const Color(0xFFE50914), size: 19),
           const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: Colors.white54,
-                fontSize: 11,
+          Expanded(          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                label,
+                style: const TextStyle(
+                  color: Colors.white54,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
-          ),
-          Flexible(
-            child: Text(
-              value,
-              textAlign: TextAlign.right,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
+              const SizedBox(height: 5),
+              Text(
+                value.isEmpty ? 'Not added' : value,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
-    );
+        ),
+      ],
+    ),
+  );
   }
-}
+   

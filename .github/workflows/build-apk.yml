@@ -28,6 +28,75 @@ jobs:
       - name: Generate Android project
         run: flutter create . --platforms=android --org com.rkaan
 
+      - name: Configure Firebase Android
+        run: |
+          mkdir -p android/app
+          cp google-services.json android/app/google-services.json
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          settings = next(
+              (p for p in [
+                  Path("android/settings.gradle.kts"),
+                  Path("android/settings.gradle")
+              ] if p.exists()),
+              None
+          )
+
+          app = next(
+              (p for p in [
+                  Path("android/app/build.gradle.kts"),
+                  Path("android/app/build.gradle")
+              ] if p.exists()),
+              None
+          )
+
+          if settings is None or app is None:
+              raise SystemExit("Android Gradle files not found")
+
+          settings_text = settings.read_text()
+          app_text = app.read_text()
+
+          if "com.google.gms.google-services" not in settings_text:
+              if settings.suffix == ".kts":
+                  plugin = '    id("com.google.gms.google-services") version "4.6.0" apply false\n'
+              else:
+                  plugin = "    id 'com.google.gms.google-services' version '4.6.0' apply false\n"
+
+              settings_text, count = re.subn(
+                  r"plugins\s*\{",
+                  lambda m: m.group(0) + "\n" + plugin,
+                  settings_text,
+                  count=1
+              )
+
+              if count != 1:
+                  raise SystemExit("Could not configure Firebase Gradle plugin")
+
+          if "com.google.gms.google-services" not in app_text:
+              if app.suffix == ".kts":
+                  plugin = '    id("com.google.gms.google-services")\n'
+              else:
+                  plugin = "    id 'com.google.gms.google-services'\n"
+
+              app_text, count = re.subn(
+                  r"plugins\s*\{",
+                  lambda m: m.group(0) + "\n" + plugin,
+                  app_text,
+                  count=1
+              )
+
+              if count != 1:
+                  raise SystemExit("Could not apply Firebase Gradle plugin")
+
+          settings.write_text(settings_text)
+          app.write_text(app_text)
+
+          print("Firebase Android configuration completed.")
+          PY
+
       - name: Get Flutter dependencies
         run: flutter pub get
 

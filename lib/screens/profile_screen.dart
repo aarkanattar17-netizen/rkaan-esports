@@ -688,4 +688,5 @@ class _ProfileInfoRow extends StatelessWidget {
     ),
   );
   }
+  }
    

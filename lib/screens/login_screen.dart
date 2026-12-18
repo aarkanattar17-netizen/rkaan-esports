@@ -77,7 +77,7 @@ class _LoginScreenState extends State<LoginScreen> {
         final user = credential.user;
 
         if (user == null) {
-          throw Exception('Account creation failed. Please try again.');
+          throw Exception('Account creation failed.');
         }
 
         await user.updateDisplayName(nameController.text.trim());
@@ -113,17 +113,15 @@ class _LoginScreenState extends State<LoginScreen> {
           message = 'This email is already registered. Please log in.';
           break;
         case 'invalid-email':
-          message = 'Please enter a valid email address.';
+          message = 'Enter a valid email address.';
           break;
         case 'weak-password':
           message = 'Please choose a stronger password.';
           break;
         case 'user-not-found':
         case 'invalid-credential':
-          message = 'Incorrect email or password.';
-          break;
         case 'wrong-password':
-          message = 'Incorrect password.';
+          message = 'Incorrect email or password.';
           break;
         case 'user-disabled':
           message = 'This account has been disabled.';
@@ -132,20 +130,20 @@ class _LoginScreenState extends State<LoginScreen> {
           message = 'Too many attempts. Please try again later.';
           break;
         case 'network-request-failed':
-          message = 'Network error. Check your internet connection.';
+          message = 'Check your internet connection.';
           break;
         case 'operation-not-allowed':
           message = 'Email/Password sign-in is not enabled in Firebase.';
           break;
         default:
-          message = e.message ?? 'Authentication failed. Please try again.';
+          message = e.message ?? 'Authentication failed.';
       }
 
       showMessage(message);
     } on FirebaseException catch (e) {
       showMessage(
-        'Account authentication succeeded, but profile saving failed. '
-        'Please check your Firestore setup. (${e.code})',
+        'Firebase profile saving failed (${e.code}). '
+        'Please check Firestore setup and security rules.',
       );
     } catch (e) {
       showMessage('Something went wrong. Please try again.');
@@ -159,8 +157,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> resetPassword() async {
     final email = emailController.text.trim().toLowerCase();
 
-    if (email.isEmpty ||
-        !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+    if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
       showMessage('Enter your email address first.');
       return;
     }
@@ -169,11 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
       showMessage('Password reset email sent. Check your inbox.');
     } on FirebaseAuthException catch (e) {
-      if (e.code == 'user-not-found') {
-        showMessage('No account found with this email.');
-      } else {
-        showMessage(e.message ?? 'Could not send reset email.');
-      }
+      showMessage(e.message ?? 'Could not send reset email.');
     } catch (_) {
       showMessage('Something went wrong. Please try again.');
     }
@@ -252,7 +245,7 @@ class _LoginScreenState extends State<LoginScreen> {
               color: red,
               shadows: [
                 Shadow(
-                  color: red.withOpacity(0.9),
+                  color: red,
                   blurRadius: 22,
                 ),
               ],
@@ -415,7 +408,8 @@ class _LoginScreenState extends State<LoginScreen> {
             keyboardType: TextInputType.emailAddress,
             validator: (value) {
               final email = value?.trim() ?? '';
-              if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(email)) {
+              if (!RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+                  .hasMatch(email)) {
                 return 'Enter a valid email address';
               }
               return null;
@@ -474,9 +468,9 @@ class _LoginScreenState extends State<LoginScreen> {
               obscure: hideConfirmPassword,
               suffix: IconButton(
                 onPressed: () {
-                  setState(
-                    () => hideConfirmPassword = !hideConfirmPassword,
-                  );
+                  setState(() {
+                    hideConfirmPassword = !hideConfirmPassword;
+                  });
                 },
                 icon: Icon(
                   hideConfirmPassword
@@ -644,35 +638,45 @@ class _LoginScreenState extends State<LoginScreen> {
     return SizedBox(
       width: double.infinity,
       height: 58,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [
-              Color(0xFFFF2632),
-              Color(0xFFD9000A),
-            ],
+      child: ElevatedButton(
+        onPressed: isLoading ? null : handleAuthentication,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: red,
+          disabledBackgroundColor: red.withOpacity(0.5),
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
           ),
-          borderRadius: BorderRadius.circular(15),
-          boxShadow: [
-            BoxShadow(
-              color: red.withOpacity(0.3),
-              blurRadius: 15,
-            ),
-          ],
+          elevation: 8,
+          shadowColor: red.withOpacity(0.3),
         ),
-        child: ElevatedButton(
-          onPressed: isLoading ? null : handleAuthentication,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.transparent,
-            disabledBackgroundColor: Colors.transparent,
-            shadowColor: Colors.transparent,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(15),
-            ),
-          ),
-          child: isLoading
-              ? const SizedBox(
-                  height: 23,
-                  width: 23,
-      
+        child: isLoading
+            ? const SizedBox(
+                width: 23,
+                height: 23,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    isLogin ? 'Login' : 'Sign Up',
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  const Icon(Icons.arrow_forward, size: 24),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _orDivider() {
+    return const Row(
+      c

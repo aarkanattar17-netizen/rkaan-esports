@@ -1,5 +1,6 @@
 
 import 'package:flutter/material.dart';
+import '../services/registration_storage.dart';
 
 class TournamentRegistrationScreen extends StatefulWidget {
   final String tournamentName;
@@ -34,6 +35,7 @@ class _TournamentRegistrationScreenState
   final mobileController = TextEditingController();
 
   bool confirmed = false;
+  bool isSaving = false;
 
   @override
   void dispose() {
@@ -41,6 +43,85 @@ class _TournamentRegistrationScreenState
     characterIdController.dispose();
     mobileController.dispose();
     super.dispose();
+  }
+
+  Future<void> _saveRegistration() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    if (!confirmed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please confirm your registration details.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => isSaving = true);
+
+    try {
+      final registration = <String, dynamic>{
+        'tournamentName': widget.tournamentName,
+        'mode': widget.mode,
+        'mapName': widget.mapName,
+        'entryFee': widget.entryFee,
+        'prizePool': widget.prizePool,
+        'username': usernameController.text.trim(),
+        'characterId': characterIdController.text.trim(),
+        'mobile': mobileController.text.trim(),
+        'status': 'Registered',
+        'registeredAt': DateTime.now().toIso8601String(),
+      };
+
+      final saved = await RegistrationStorage.saveRegistration(registration);
+
+      if (!mounted) return;
+
+      if (saved) {
+        await showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: card,
+            title: const Text(
+              'Registration Saved!',
+              style: TextStyle(color: Colors.white),
+            ),
+            content: const Text(
+              'Your registration details have been saved on this device. '
+              'This is a local demo registration only. '
+              'No payment has been collected and no official tournament '
+              'entry or match slot has been confirmed.',
+              style: TextStyle(color: Colors.white70),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('DONE', style: TextStyle(color: red)),
+              ),
+            ],
+          ),
+        );
+
+        if (mounted) Navigator.pop(context);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You have already registered for this tournament.'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not save registration. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => isSaving = false);
+    }
   }
 
   @override
@@ -129,7 +210,7 @@ class _TournamentRegistrationScreenState
               const SizedBox(height: 15),
               const Center(
                 child: Text(
-                  'REGISTRATION PREVIEW • NO PAYMENT WILL BE COLLECTED',
+                  'LOCAL DEMO REGISTRATION • NO PAYMENT WILL BE COLLECTED',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white38,
@@ -185,10 +266,7 @@ class _TournamentRegistrationScreenState
           const SizedBox(height: 7),
           Text(
             'BGMI • ${widget.mode} • ${widget.mapName}',
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
           ),
           const SizedBox(height: 18),
           Row(
@@ -209,10 +287,7 @@ class _TournamentRegistrationScreenState
       children: [
         Text(
           label,
-          style: const TextStyle(
-            color: Colors.white60,
-            fontSize: 9,
-          ),
+          style: const TextStyle(color: Colors.white60, fontSize: 9),
         ),
         const SizedBox(height: 5),
         Text(
@@ -256,10 +331,7 @@ class _TournamentRegistrationScreenState
       children: [
         Text(
           label,
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 12,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
         ),
         const SizedBox(height: 9),
         TextFormField(
@@ -270,10 +342,7 @@ class _TournamentRegistrationScreenState
           decoration: InputDecoration(
             counterText: '',
             hintText: hint,
-            hintStyle: const TextStyle(
-              color: Colors.white38,
-              fontSize: 12,
-            ),
+            hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
             prefixIcon: Icon(icon, color: red, size: 20),
             filled: true,
             fillColor: card,
@@ -297,9 +366,7 @@ class _TournamentRegistrationScreenState
           validator: (value) {
             final text = value?.trim() ?? '';
 
-            if (text.isEmpty) {
-              return 'This field is required';
-            }
+            if (text.isEmpty) return 'This field is required';
 
             if (label == 'BGMI Character ID' &&
                 !RegExp(r'^\d{5,20}$').hasMatch(text)) {
@@ -323,59 +390,31 @@ class _TournamentRegistrationScreenState
       width: double.infinity,
       height: 52,
       child: ElevatedButton(
-        onPressed: () {
-          if (!_formKey.currentState!.validate()) {
-            return;
-          }
-
-          if (!confirmed) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text(
-                  'Please confirm your registration details.',
-                ),
-              ),
-            );
-            return;
-          }
-
-          showDialog(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-              backgroundColor: card,
-              title: const Text('Registration Preview'),
-              content: const Text(
-                'Your details have passed the form checks. '
-                'This is only a preview. Your registration has not '
-                'been submitted or confirmed.',
-                style: TextStyle(color: Colors.white70),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogContext),
-                  child: const Text(
-                    'OK',
-                    style: TextStyle(color: red),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
+        onPressed: isSaving ? null : _saveRegistration,
         style: ElevatedButton.styleFrom(
           backgroundColor: red,
           foregroundColor: Colors.white,
+          disabledBackgroundColor: red.withOpacity(0.5),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(11),
           ),
         ),
-        child: const Text(
-          'CONTINUE',
-          style: TextStyle(
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1.3,
-          ),
-        ),
+        child: isSaving
+            ? const SizedBox(
+                height: 21,
+                width: 21,
+                child: CircularProgressIndicator(
+                  color: Colors.white,
+                  strokeWidth: 2,
+                ),
+              )
+            : const Text(
+                'SAVE REGISTRATION',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1.3,
+                ),
+              ),
       ),
     );
   }

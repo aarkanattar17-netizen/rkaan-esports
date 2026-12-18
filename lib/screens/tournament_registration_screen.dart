@@ -1,6 +1,9 @@
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
-import '../services/registration_storage.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 class TournamentRegistrationScreen extends StatefulWidget {
   final String tournamentName;
@@ -57,23 +60,79 @@ class _TournamentRegistrationScreenState
       return;
     }
 
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please log in before registering.'),
+        ),
+      );
+      return;
+    }
+
     setState(() => isSaving = true);
 
     try {
-      final registration = <String, dynamic>{
-        'tournamentName': widget.tournamentName,
-        'mode': widget.mode,
-        'mapName': widget.mapName,
-        'entryFee': widget.entryFee,
-        'prizePool': widget.prizePool,
-        'username': usernameController.text.trim(),
-        'characterId': characterIdController.text.trim(),
-        'mobile': mobileController.text.trim(),
-        'status': 'Registered',
-        'registeredAt': DateTime.now().toIso8601String(),
-      };
+      final firestore = FirebaseFirestore.instance;
 
-      final saved = await RegistrationStorage.saveRegistration(registration);
+      final tournamentKey =
+          '${widget.tournamentName.trim()}|'
+          '${widget.mode.trim()}|'
+          '${widget.mapName.trim()}';
+
+      final encodedKey = base64Url
+          .encode(utf8.encode(tournamentKey))
+          .replaceAll('=', '');
+
+      // One registration document per player per tournament.
+      final registrationRef = firestore
+          .collection('tournament_registrations')
+          .doc('${user.uid}_$encodedKey');
+
+      final userRef = firestore.collection('users').doc(user.uid);
+
+      final username = usernameController.text.trim();
+      final characterId = characterIdController.text.trim();
+      final mobile = mobileController.text.trim();
+
+      final saved = await firestore.runTransaction<bool>(
+        (transaction) async {
+          final existing = await transaction.get(registrationRef);
+
+          if (existing.exists) {
+            return false;
+          }
+
+          transaction.set(registrationRef, {
+            'userId': user.uid,
+            'email': user.email ?? '',
+            'tournamentName': widget.tournamentName,
+            'mode': widget.mode,
+            'mapName': widget.mapName,
+            'entryFee': widget.entryFee,
+            'prizePool': widget.prizePool,
+            'username': username,
+            'characterId': characterId,
+            'mobile': mobile,
+            'status': 'Registered',
+            'registeredAt': FieldValue.serverTimestamp(),
+          });
+
+          transaction.set(
+            userRef,
+            {
+              'bgmiUsername': username,
+              'bgmiCharacterId': characterId,
+              'phone': mobile,
+              'updatedAt': FieldValue.serverTimestamp(),
+            },
+            SetOptions(merge: true),
+          );
+
+          return true;
+        },
+      );
 
       if (!mounted) return;
 
@@ -88,16 +147,19 @@ class _TournamentRegistrationScreenState
               style: TextStyle(color: Colors.white),
             ),
             content: const Text(
-              'Your registration details have been saved on this device. '
-              'This is a local demo registration only. '
-              'No payment has been collected and no official tournament '
-              'entry or match slot has been confirmed.',
+              'Your tournament registration has been saved to Firebase. '
+              'Your details are linked to your player account. '
+              'No payment has been collected and an official match slot '
+              'has not yet been confirmed.',
               style: TextStyle(color: Colors.white70),
             ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('DONE', style: TextStyle(color: red)),
+                child: const Text(
+                  'DONE',
+                  style: TextStyle(color: red),
+                ),
               ),
             ],
           ),
@@ -107,15 +169,22 @@ class _TournamentRegistrationScreenState
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('You have already registered for this tournament.'),
+            content: Text(
+              'You have already registered for this tournament.',
+            ),
           ),
         );
       }
     } catch (e) {
+      debugPrint('Registration error: $e');
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Could not save registration. Please try again.'),
+            content: Text(
+              'Could not save registration. Please check your connection '
+              'and try again.',
+            ),
           ),
         );
       }
@@ -210,7 +279,7 @@ class _TournamentRegistrationScreenState
               const SizedBox(height: 15),
               const Center(
                 child: Text(
-                  'LOCAL DEMO REGISTRATION • NO PAYMENT WILL BE COLLECTED',
+                  'FIREBASE REGISTRATION • NO PAYMENT COLLECTED',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white38,

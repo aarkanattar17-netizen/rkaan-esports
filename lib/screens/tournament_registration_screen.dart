@@ -1,9 +1,10 @@
-
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+
+class AccountSuspendedException implements Exception {}
 
 class TournamentRegistrationScreen extends StatefulWidget {
   final String tournamentName;
@@ -98,6 +99,16 @@ class _TournamentRegistrationScreenState
 
       final saved = await firestore.runTransaction<bool>(
         (transaction) async {
+          // Read the player's account status inside the transaction.
+          // Missing accountStatus is treated as Active for older accounts.
+          final playerProfile = await transaction.get(userRef);
+          final accountStatus =
+              playerProfile.data()?['accountStatus']?.toString() ?? 'Active';
+
+          if (accountStatus == 'Suspended') {
+            throw AccountSuspendedException();
+          }
+
           final existing = await transaction.get(registrationRef);
 
           if (existing.exists) {
@@ -172,6 +183,34 @@ class _TournamentRegistrationScreenState
             content: Text(
               'You have already registered for this tournament.',
             ),
+          ),
+        );
+      }
+    } on AccountSuspendedException {
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: card,
+            title: const Text(
+              'ACCOUNT SUSPENDED',
+              style: TextStyle(
+                color: red,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+            content: const Text(
+              'Your RKAAN ESPORTS account is currently suspended. '
+              'You cannot register for new tournaments. Please contact '
+              'the tournament administration for assistance.',
+              style: TextStyle(color: Colors.white70),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('OK', style: TextStyle(color: red)),
+              ),
+            ],
           ),
         );
       }

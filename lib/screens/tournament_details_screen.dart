@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'tournament_registration_screen.dart';
 
 class TournamentDetailsScreen extends StatelessWidget {
   final String tournamentId;
@@ -263,7 +264,7 @@ class TournamentDetailsScreen extends StatelessWidget {
           Icons.people,
         ),
       ],
-    );
+      );
   }
 
   Widget _statCard(String title, String value, IconData icon) {
@@ -380,18 +381,37 @@ class TournamentDetailsScreen extends StatelessWidget {
   }
 
   Widget _joinButton() {
-    final label = currentStatus == 'FULL'
-        ? 'TOURNAMENT FULL'
-        : (currentStatus == 'CLOSED'
-            ? 'REGISTRATION CLOSED'
-            : 'REGISTRATION COMING SOON');
+    final full = currentStatus == 'FULL';
+    final open = currentStatus == 'OPEN';
+
+    final label = full
+        ? 'TOURNAMENT FULL — JOIN NEXT'
+        : (open ? 'JOIN TOURNAMENT' : 'REGISTRATION CLOSED');
 
     return SizedBox(
       width: double.infinity,
       height: 53,
       child: ElevatedButton(
-        onPressed: null,
+        onPressed: open
+            ? () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (context) => TournamentRegistrationScreen(
+                      tournamentId: tournamentId,
+                      tournamentName: tournamentName,
+                      mode: mode,
+                      mapName: mapName,
+                      entryFee: entryFee,
+                      prizePool: prizePool,
+                    ),
+                  ),
+                );
+              }
+            : null,
         style: ElevatedButton.styleFrom(
+          backgroundColor: red,
+          foregroundColor: Colors.white,
           disabledBackgroundColor: Colors.white12,
           disabledForegroundColor: Colors.white54,
           shape: RoundedRectangleBorder(
@@ -400,6 +420,7 @@ class TournamentDetailsScreen extends StatelessWidget {
         ),
         child: Text(
           label,
+          textAlign: TextAlign.center,
           style: const TextStyle(
             fontWeight: FontWeight.w900,
             letterSpacing: 1.1,

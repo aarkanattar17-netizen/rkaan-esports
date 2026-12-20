@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import 'my_matches_screen.dart';
 import 'tournament_details_screen.dart';
 
 class TournamentScreen extends StatefulWidget {
@@ -224,6 +226,34 @@ class _TournamentScreenState extends State<TournamentScreen> {
   }
 
   Widget _tournamentCard(String tournamentId, Map<String, dynamic> data) {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      return _tournamentCardContent(tournamentId, data, alreadyJoined: false);
+    }
+
+    final registrationRef = FirebaseFirestore.instance
+        .collection('tournament_registrations')
+        .doc('${user.uid}_$tournamentId');
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: registrationRef.snapshots(),
+      builder: (context, registrationSnapshot) {
+        final alreadyJoined = registrationSnapshot.data?.exists ?? false;
+        return _tournamentCardContent(
+          tournamentId,
+          data,
+          alreadyJoined: alreadyJoined,
+        );
+      },
+    );
+  }
+
+  Widget _tournamentCardContent(
+    String tournamentId,
+    Map<String, dynamic> data, {
+    required bool alreadyJoined,
+  }) {
     final name = _stringValue(data['name'], 'Unnamed Tournament');
     final mode = _stringValue(data['mode'], 'Not set');
     final type = _stringValue(data['type'], 'Custom');
@@ -272,7 +302,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                       ? Colors.green.withOpacity(0.13)
                       : Colors.red.withOpacity(0.13),
                   borderRadius: BorderRadius.circular(5),
-                ),
+                  ),
                 child: Text(
                   status,
                   style: TextStyle(
@@ -327,9 +357,19 @@ class _TournamentScreenState extends State<TournamentScreen> {
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
-            height: 43,
+            height: alreadyJoined ? 76 : 43,
             child: ElevatedButton(
               onPressed: () {
+                if (alreadyJoined) {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const MyMatchesScreen(),
+                    ),
+                  );
+                  return;
+                }
+
                 Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -340,7 +380,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                       mode: mode,
                       mapName: mapName,
                       entryFee: entryFee,
-                      prizePool: 'Not specified',
+                      prizePool: _stringValue(data['prizePool'], 'Not specified'),
                       players: players,
                       status: status,
                       matchTime: data['matchTime'],
@@ -354,19 +394,46 @@ class _TournamentScreenState extends State<TournamentScreen> {
                 );
               },
               style: ElevatedButton.styleFrom(
-                backgroundColor: red,
+                backgroundColor: alreadyJoined ? const Color(0xFF252525) : red,
                 foregroundColor: Colors.white,
+                side: alreadyJoined
+                    ? const BorderSide(color: Colors.greenAccent)
+                    : BorderSide.none,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(9),
                 ),
               ),
-              child: const Text(
-                'VIEW DETAILS',
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  fontSize: 11,
-                ),
-              ),
+              child: alreadyJoined
+                  ? const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'ALREADY JOINED  •  GO TO MY MATCHES',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.greenAccent,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 11,
+                          ),
+                        ),
+                        SizedBox(height: 4),
+                        Text(
+                          'View your registration and room ID & password when announced.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white70,
+                            fontSize: 9,
+                          ),
+                        ),
+                      ],
+                    )
+                  : const Text(
+                      'VIEW DETAILS',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 11,
+                      ),
+                    ),
             ),
           ),
         ],

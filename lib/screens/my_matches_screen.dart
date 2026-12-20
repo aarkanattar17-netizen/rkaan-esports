@@ -203,7 +203,11 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
         children: [
           Row(
             children: [
-              const Icon(Icons.sports_esports, color: red, size: 25),
+              const Icon(
+                Icons.sports_esports,
+                color: red,
+                size: 25,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -244,7 +248,11 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
           const SizedBox(height: 12),
           _detailRow(Icons.verified, 'STATUS', status),
           const SizedBox(height: 12),
-          _detailRow(Icons.payments_outlined, 'ENTRY FEE', entryFee),
+          _detailRow(
+            Icons.payments_outlined,
+            'ENTRY FEE',
+            entryFee,
+          ),
           const SizedBox(height: 12),
           _detailRow(
             Icons.emoji_events_outlined,
@@ -253,7 +261,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
           ),
           if (tournamentId.isNotEmpty) ...[
             const SizedBox(height: 16),
-            _tournamentDetails(tournamentId),
+            _TournamentDetails(tournamentId: tournamentId),
           ],
           const SizedBox(height: 16),
           Container(
@@ -279,10 +287,6 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     );
   }
 
-  Widget _tournamentDetails(String tournamentId) {
-    return _TournamentDetails(tournamentId: tournamentId);
-  }
-
   DateTime _dateValue(dynamic value) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
@@ -294,6 +298,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
 
   String _formatDate(dynamic value) {
     final date = _dateValue(value);
+
     if (date.year == 2000) return 'Not available';
 
     final day = date.day.toString().padLeft(2, '0');
@@ -443,12 +448,14 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
         final matchTime = _dateValue(tournamentData['matchTime']);
 
         final hasMatchTime = matchTime.year != 2000;
+
         final difference = hasMatchTime
             ? matchTime.difference(_now)
             : Duration.zero;
 
+        // Corrected Duration comparison.
         final matchStarted =
-            hasMatchTime && !difference.isPositive;
+            hasMatchTime && difference <= Duration.zero;
 
         final withinTenMinutes = hasMatchTime &&
             difference > Duration.zero &&
@@ -457,8 +464,8 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: roomRef.snapshots(),
           builder: (context, roomSnapshot) {
-            // A permission denial while roomPublished is false is expected.
-            // Treat it as unpublished instead of showing a Firebase error.
+            // An unpublished room may be denied by Firestore rules.
+            // Treat that as unpublished, not as a visible error.
             final roomData = roomSnapshot.hasError
                 ? <String, dynamic>{}
                 : roomSnapshot.data?.data() ?? {};
@@ -522,7 +529,11 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
                 ),
                 const SizedBox(height: 10),
                 if (showRoomDetails) ...[
-                  _roomRow(Icons.meeting_room, 'ROOM ID', roomId),
+                  _roomRow(
+                    Icons.meeting_room,
+                    'ROOM ID',
+                    roomId,
+                  ),
                   const SizedBox(height: 12),
                   _roomRow(
                     Icons.lock_outline,
@@ -531,11 +542,13 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
                   ),
                 ] else
                   _roomMessage(
-                    matchStarted
-                        ? 'The match has started. Room details are no longer available.'
-                        : withinTenMinutes
-                            ? 'Waiting for admin to publish Room ID & Password.'
-                            : 'Room ID & Password will appear 10 minutes before the match starts.',
+                    !hasMatchTime
+                        ? 'Room ID & Password will appear 10 minutes before the match starts.'
+                        : matchStarted
+                            ? 'The match has started. Room details are no longer available.'
+                            : withinTenMinutes
+                                ? 'Waiting for admin to publish Room ID & Password.'
+                                : 'Room ID & Password will appear 10 minutes before the match starts.',
                   ),
               ],
             );
@@ -568,9 +581,18 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _timeUnit(days.toString(), 'DAYS'),
-          _timeUnit(hours.toString().padLeft(2, '0'), 'HOURS'),
-          _timeUnit(minutes.toString().padLeft(2, '0'), 'MINUTES'),
-          _timeUnit(seconds.toString().padLeft(2, '0'), 'SECONDS'),
+          _timeUnit(
+            hours.toString().padLeft(2, '0'),
+            'HOURS',
+          ),
+          _timeUnit(
+            minutes.toString().padLeft(2, '0'),
+            'MINUTES',
+          ),
+          _timeUnit(
+            seconds.toString().padLeft(2, '0'),
+            'SECONDS',
+          ),
         ],
       ),
     );

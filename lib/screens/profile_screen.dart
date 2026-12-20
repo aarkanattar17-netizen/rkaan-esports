@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -146,14 +145,16 @@ class ProfileScreen extends StatelessWidget {
                             await FirebaseFirestore.instance
                                 .collection('users')
                                 .doc(user.uid)
-                                .update({
+                                .set({
                               'name': newName,
+                              'fullName': newName,
+                              'email': user.email ?? '',
                               'phone': phoneController.text.trim(),
                               'bgmiUsername': bgmiController.text.trim(),
                               'bgmiCharacterId':
                                   bgmiIdController.text.trim(),
                               'updatedAt': FieldValue.serverTimestamp(),
-                            });
+                            }, SetOptions(merge: true));
 
                             await user.updateDisplayName(newName);
 
@@ -173,7 +174,7 @@ class ProfileScreen extends StatelessWidget {
                             if (dialogContext.mounted) {
                               showMessage(
                                 dialogContext,
-                                'Could not update profile. Check your connection.',
+                                'Could not save profile: $e',
                               );
                             }
                           }
@@ -688,5 +689,4 @@ class _ProfileInfoRow extends StatelessWidget {
     ),
   );
   }
-  }
-   
+}

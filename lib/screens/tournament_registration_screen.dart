@@ -8,6 +8,8 @@ class TournamentFullException implements Exception {}
 
 class TournamentClosedException implements Exception {}
 
+class ProfilePhoneMissingException implements Exception {}
+
 class TournamentRegistrationScreen extends StatefulWidget {
   final String tournamentId;
   final String tournamentName;
@@ -39,7 +41,6 @@ class _TournamentRegistrationScreenState
   final _formKey = GlobalKey<FormState>();
   final usernameController = TextEditingController();
   final characterIdController = TextEditingController();
-  final mobileController = TextEditingController();
 
   bool confirmed = false;
   bool isSaving = false;
@@ -48,7 +49,6 @@ class _TournamentRegistrationScreenState
   void dispose() {
     usernameController.dispose();
     characterIdController.dispose();
-    mobileController.dispose();
     super.dispose();
   }
 
@@ -85,7 +85,6 @@ class _TournamentRegistrationScreenState
 
       final username = usernameController.text.trim();
       final characterId = characterIdController.text.trim();
-      final mobile = mobileController.text.trim();
 
       await firestore.runTransaction<void>((transaction) async {
         // Read every document before writing anything.
@@ -104,6 +103,23 @@ class _TournamentRegistrationScreenState
         final profile = userSnapshot.data() ?? {};
         final accountStatus =
             profile['accountStatus']?.toString() ?? 'Active';
+
+        // Use the phone number already saved in the player's profile.
+        // Players do not need to enter it again during registration.
+        var mobile = (profile['phone'] ??
+                profile['mobile'] ??
+                profile['phoneNumber'] ??
+                '')
+            .toString()
+            .replaceAll(RegExp(r'[^0-9]'), '');
+
+        if (mobile.length == 12 && mobile.startsWith('91')) {
+          mobile = mobile.substring(2);
+        }
+
+        if (!RegExp(r'^[6-9]\d{9}$').hasMatch(mobile)) {
+          throw ProfilePhoneMissingException();
+        }
 
         if (accountStatus != 'Active') {
           throw AccountSuspendedException();
@@ -155,7 +171,6 @@ class _TournamentRegistrationScreenState
           {
             'bgmiUsername': username,
             'bgmiCharacterId': characterId,
-            'phone': mobile,
             'updatedAt': FieldValue.serverTimestamp(),
           },
           SetOptions(merge: true),
@@ -195,6 +210,12 @@ class _TournamentRegistrationScreenState
         'Your account is not active or your player profile is unavailable. '
             'Please contact RKAAN administration.',
       );
+    } on ProfilePhoneMissingException {
+      _showMessage(
+        'PHONE NUMBER MISSING',
+        'Your player profile does not have a valid mobile number. ' 
+            'Please update your phone number in Edit Profile before joining a tournament.',
+      );
     } on TournamentFullException {
       _showMessage(
         'TOURNAMENT FULL',
@@ -212,17 +233,11 @@ class _TournamentRegistrationScreenState
           'You have already registered for this tournament.',
         );
       } else {
-        _showMessage(
-          'REGISTRATION ERROR',
-          error.toString(),
-        );
+        _showGenericError();
       }
     } catch (error) {
       debugPrint('Registration error: $error');
-      _showMessage(
-        'REGISTRATION ERROR',
-        error.toString(),
-      );
+      _showGenericError();
     } finally {
       if (mounted) setState(() => isSaving = false);
     }
@@ -306,14 +321,27 @@ class _TournamentRegistrationScreenState
                 keyboardType: TextInputType.number,
                 maxLength: 20,
               ),
-              const SizedBox(height: 17),
-              _inputField(
-                controller: mobileController,
-                label: 'Mobile Number',
-                hint: 'Enter your 10-digit mobile number',
-                icon: Icons.phone_android,
-                keyboardType: TextInputType.phone,
-                maxLength: 10,
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.phone_android, color: red, size: 19),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Your registered mobile number will be used automatically from your player profile.',
+                        style: TextStyle(color: Colors.white70, fontSize: 11),
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 22),
               _sectionTitle('REGISTRATION CONFIRMATION'),

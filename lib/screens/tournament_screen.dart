@@ -1,5 +1,6 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+
 import 'tournament_details_screen.dart';
 
 class TournamentScreen extends StatefulWidget {
@@ -15,76 +16,137 @@ class _TournamentScreenState extends State<TournamentScreen> {
 
   String selectedFilter = 'ALL';
 
-  final List<Map<String, String>> tournaments = [
-    {
-      'name': 'SOLO BATTLE',
-      'mode': 'SOLO',
-      'map': 'ERANGEL',
-      'entry': '₹30',
-      'prize': '₹1,000',
-      'players': '42/100',
-      'status': 'UPCOMING',
-    },
-    {
-      'name': 'DUO CHAMPIONSHIP',
-      'mode': 'DUO',
-      'map': 'ERANGEL',
-      'entry': 'Demo',
-      'prize': 'Demo',
-      'players': '0/50',
-      'status': 'UPCOMING',
-    },
-    {
-      'name': 'SQUAD SHOWDOWN',
-      'mode': 'SQUAD',
-      'map': 'MIRAMAR',
-      'entry': 'Demo',
-      'prize': 'Demo',
-      'players': '0/100',
-      'status': 'UPCOMING',
-    },
+  final List<String> filters = const [
+    'ALL',
+    'SOLO',
+    'DUO',
+    'SQUAD',
+    '2v2',
+    '4v4',
   ];
 
-  List<Map<String, String>> get filteredTournaments {
-    if (selectedFilter == 'ALL') return tournaments;
+  String _stringValue(dynamic value, [String fallback = 'Not set']) {
+    if (value == null) return fallback;
+    final text = value.toString().trim();
+    return text.isEmpty ? fallback : text;
+  }
 
-    return tournaments
-        .where((item) => item['mode'] == selectedFilter)
-        .toList();
+  String _money(dynamic value) {
+    if (value == null) return '₹0';
+    if (value is num) return '₹${value.toStringAsFixed(0)}';
+    return '₹${value.toString()}';
+  }
+
+  String _matchDate(dynamic value) {
+    if (value is! Timestamp) return 'Time not announced';
+    final date = value.toDate().toLocal();
+    final day = date.day.toString().padLeft(2, '0');
+    final month = date.month.toString().padLeft(2, '0');
+    final year = date.year.toString();
+    final hour24 = date.hour;
+    final hour = (hour24 % 12 == 0 ? 12 : hour24 % 12)
+        .toString()
+        .padLeft(2, '0');
+    final minute = date.minute.toString().padLeft(2, '0');
+    final period = hour24 >= 12 ? 'PM' : 'AM';
+    return '$day/$month/$year • $hour:$minute $period';
+  }
+
+  String _displayStatus(Map<String, dynamic> data) {
+    final status = _stringValue(data['status'], 'open').toLowerCase();
+    final joined = (data['joinedCount'] as num?)?.toInt() ?? 0;
+    final maximum = (data['maxParticipants'] as num?)?.toInt() ?? 0;
+
+    if (status != 'open') return status.toUpperCase();
+    if (maximum > 0 && joined >= maximum) return 'FULL';
+    return 'OPEN';
+  }
+
+  bool _matchesFilter(Map<String, dynamic> data) {
+    if (selectedFilter == 'ALL') return true;
+    return _stringValue(data['mode'], '').toUpperCase() ==
+        selectedFilter.toUpperCase();
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        _intro(),
-        const SizedBox(height: 22),
-        _filters(),
-        const SizedBox(height: 20),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('tournaments')
+          .orderBy('matchTime')
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Could not load tournaments. Check your internet connection '
+                'and Firestore read permissions.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70),
+              ),
+            ),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(color: red),
+          );
+        }
+
+        final documents = snapshot.data?.docs ?? [];
+        final tournaments = documents.where((document) {
+          return _matchesFilter(document.data());
+        }).toList();
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
           children: [
-            const Text(
-              'AVAILABLE TOURNAMENTS',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w900,
-                letterSpacing: 1,
-              ),
+            _intro(),
+            const SizedBox(height: 22),
+            _filters(),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'AVAILABLE TOURNAMENTS',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1,
+                  ),
+                ),
+                Text(
+                  '${tournaments.length} EVENTS',
+                  style: const TextStyle(
+                    color: Colors.white54,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
             ),
-            Text(
-              '${filteredTournaments.length} EVENTS',
-              style: const TextStyle(
-                color: Colors.white54,
-                fontSize: 10,
-              ),
-            ),
+            const SizedBox(height: 15),
+            if (tournaments.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 35),
+                child: Center(
+                  child: Text(
+                    'No tournaments available in this category yet.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white54),
+                  ),
+                ),
+              )
+            else
+              ...tournaments.map((document) {
+                return _tournamentCard(document.id, document.data());
+              }),
           ],
-        ),
-        const SizedBox(height: 15),
-        ...filteredTournaments.map(_tournamentCard),
-      ],
+        );
+      },
     );
   }
 
@@ -117,10 +179,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
           SizedBox(height: 8),
           Text(
             'Choose your mode. Enter the battlefield.',
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 11,
-            ),
+            style: TextStyle(color: Colors.white70, fontSize: 11),
           ),
         ],
       ),
@@ -128,25 +187,18 @@ class _TournamentScreenState extends State<TournamentScreen> {
   }
 
   Widget _filters() {
-    final filters = ['ALL', 'SOLO', 'DUO', 'SQUAD'];
-
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(
         children: filters.map((filter) {
           final selected = selectedFilter == filter;
-
           return Padding(
             padding: const EdgeInsets.only(right: 9),
             child: GestureDetector(
-              onTap: () {
-                setState(() {
-                  selectedFilter = filter;
-                });
-              },
+              onTap: () => setState(() => selectedFilter = filter),
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
+                  horizontal: 18,
                   vertical: 11,
                 ),
                 decoration: BoxDecoration(
@@ -171,7 +223,21 @@ class _TournamentScreenState extends State<TournamentScreen> {
     );
   }
 
-  Widget _tournamentCard(Map<String, String> tournament) {
+  Widget _tournamentCard(String tournamentId, Map<String, dynamic> data) {
+    final name = _stringValue(data['name'], 'Unnamed Tournament');
+    final mode = _stringValue(data['mode'], 'Not set');
+    final type = _stringValue(data['type'], 'Custom');
+    final mapName = _stringValue(data['mapName']);
+    final entryFee = _money(data['entryFee']);
+    final joined = (data['joinedCount'] as num?)?.toInt() ?? 0;
+    final maximum = (data['maxParticipants'] as num?)?.toInt() ?? 0;
+    final players = maximum > 0 ? '$joined/$maximum' : '$joined';
+    final status = _displayStatus(data);
+    final reward = type.toLowerCase() == 'tdm'
+        ? 'MVP Reward: ${_money(data['mvpReward'])}'
+        : 'Per Kill: ${_money(data['perKillPrize'])}';
+    final isOpen = status == 'OPEN';
+
     return Container(
       margin: const EdgeInsets.only(bottom: 15),
       padding: const EdgeInsets.all(16),
@@ -185,15 +251,11 @@ class _TournamentScreenState extends State<TournamentScreen> {
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.military_tech,
-                color: red,
-                size: 29,
-              ),
+              const Icon(Icons.military_tech, color: red, size: 29),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  tournament['name']!,
+                  name,
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w900,
@@ -206,13 +268,15 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.green.withOpacity(0.13),
+                  color: isOpen
+                      ? Colors.green.withOpacity(0.13)
+                      : Colors.red.withOpacity(0.13),
                   borderRadius: BorderRadius.circular(5),
                 ),
                 child: Text(
-                  tournament['status']!,
-                  style: const TextStyle(
-                    color: Colors.greenAccent,
+                  status,
+                  style: TextStyle(
+                    color: isOpen ? Colors.greenAccent : Colors.redAccent,
                     fontSize: 8,
                     fontWeight: FontWeight.bold,
                   ),
@@ -222,22 +286,45 @@ class _TournamentScreenState extends State<TournamentScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            'BGMI • ${tournament['mode']} • ${tournament['map']}',
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 10,
-            ),
+            'BGMI • $type • $mode • $mapName',
+            style: const TextStyle(color: Colors.white54, fontSize: 10),
           ),
-          const SizedBox(height: 17),
+          const SizedBox(height: 12),
+          Text(
+            'MATCH: ${_matchDate(data['matchTime'])}',
+            style: const TextStyle(color: Colors.white70, fontSize: 11),
+          ),
+          const SizedBox(height: 16),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _value('ENTRY FEE', tournament['entry']!),
-              _value('PRIZE POOL', tournament['prize']!),
-              _value('PLAYERS', tournament['players']!),
+              _value('ENTRY FEE', entryFee),
+              _value('PLAYERS', players),
+              _value('MAX SLOTS', maximum.toString()),
             ],
           ),
-          const SizedBox(height: 17),
+          const SizedBox(height: 10),
+          Text(
+            reward,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          if (maximum > 0) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(5),
+              child: LinearProgressIndicator(
+                value: (joined / maximum).clamp(0.0, 1.0),
+                minHeight: 6,
+                backgroundColor: Colors.white12,
+                valueColor: const AlwaysStoppedAnimation<Color>(red),
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             height: 43,
@@ -247,13 +334,13 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   context,
                   MaterialPageRoute(
                     builder: (context) => TournamentDetailsScreen(
-                      tournamentName: tournament['name']!,
-                      mode: tournament['mode']!,
-                      mapName: tournament['map']!,
-                      entryFee: tournament['entry']!,
-                      prizePool: tournament['prize']!,
-                      players: tournament['players']!,
-                      status: tournament['status']!,
+                      tournamentName: name,
+                      mode: mode,
+                      mapName: mapName,
+                      entryFee: entryFee,
+                      prizePool: 'Not specified',
+                      players: players,
+                      status: status,
                     ),
                   ),
                 );
@@ -285,10 +372,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
       children: [
         Text(
           label,
-          style: const TextStyle(
-            color: Colors.white54,
-            fontSize: 9,
-          ),
+          style: const TextStyle(color: Colors.white54, fontSize: 9),
         ),
         const SizedBox(height: 5),
         Text(

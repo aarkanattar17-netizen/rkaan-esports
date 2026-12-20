@@ -77,9 +77,12 @@ class _TournamentRegistrationScreenState
 
     try {
       final firestore = FirebaseFirestore.instance;
+
       final tournamentRef =
           firestore.collection('tournaments').doc(widget.tournamentId);
+
       final userRef = firestore.collection('users').doc(user.uid);
+
       final registrationRef = firestore
           .collection('tournament_registrations')
           .doc('${user.uid}_${widget.tournamentId}');
@@ -103,6 +106,7 @@ class _TournamentRegistrationScreenState
         }
 
         final profile = userSnapshot.data() ?? {};
+
         final accountStatus =
             profile['accountStatus']?.toString() ?? 'Active';
 
@@ -115,9 +119,12 @@ class _TournamentRegistrationScreenState
         }
 
         final tournament = tournamentSnapshot.data() ?? {};
+
         final status = tournament['status']?.toString().toLowerCase();
+
         final joinedCount =
             (tournament['joinedCount'] as num?)?.toInt() ?? 0;
+
         final maxParticipants =
             (tournament['maxParticipants'] as num?)?.toInt() ?? 0;
 
@@ -147,11 +154,11 @@ class _TournamentRegistrationScreenState
         });
 
         // Only joinedCount is updated on the tournament.
-        // This matches the currently published Firestore rules.
         transaction.update(tournamentRef, {
           'joinedCount': joinedCount + 1,
         });
 
+        // Update the player's profile.
         transaction.set(
           userRef,
           {
@@ -214,27 +221,38 @@ class _TournamentRegistrationScreenState
           'You have already registered for this tournament.',
         );
       } else {
-        _showGenericError();
+        _showMessage('REGISTRATION ERROR', error.toString());
       }
     } catch (error) {
       debugPrint('Registration error: $error');
-      _showGenericError();
+
+      // Display the actual Firebase error for diagnosis.
+      _showMessage(
+        'REGISTRATION ERROR',
+        error.toString(),
+      );
     } finally {
-      if (mounted) setState(() => isSaving = false);
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
     }
   }
 
   Future<void> _showMessage(String title, String message) async {
     if (!mounted) return;
+
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: card,
         title: Text(
           title,
-          style: const TextStyle(color: red, fontWeight: FontWeight.w900),
+          style: const TextStyle(
+            color: red,
+            fontWeight: FontWeight.w900,
+          ),
         ),
-        content: Text(
+        content: SelectableText(
           message,
           style: const TextStyle(color: Colors.white70),
         ),
@@ -250,6 +268,7 @@ class _TournamentRegistrationScreenState
 
   void _showGenericError() {
     if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
@@ -284,8 +303,10 @@ class _TournamentRegistrationScreenState
             children: [
               _tournamentCard(),
               const SizedBox(height: 25),
+
               _sectionTitle('PLAYER DETAILS'),
               const SizedBox(height: 15),
+
               _inputField(
                 controller: usernameController,
                 label: 'BGMI Username',
@@ -293,7 +314,9 @@ class _TournamentRegistrationScreenState
                 icon: Icons.person_outline,
                 maxLength: 30,
               ),
+
               const SizedBox(height: 17),
+
               _inputField(
                 controller: characterIdController,
                 label: 'BGMI Character ID',
@@ -302,7 +325,9 @@ class _TournamentRegistrationScreenState
                 keyboardType: TextInputType.number,
                 maxLength: 20,
               ),
+
               const SizedBox(height: 17),
+
               _inputField(
                 controller: mobileController,
                 label: 'Mobile Number',
@@ -311,9 +336,12 @@ class _TournamentRegistrationScreenState
                 keyboardType: TextInputType.phone,
                 maxLength: 10,
               ),
+
               const SizedBox(height: 22),
+
               _sectionTitle('REGISTRATION CONFIRMATION'),
               const SizedBox(height: 12),
+
               Container(
                 padding: const EdgeInsets.all(13),
                 decoration: BoxDecoration(
@@ -332,13 +360,20 @@ class _TournamentRegistrationScreenState
                   title: const Text(
                     'I confirm that my BGMI details are correct and I agree '
                     'to follow the tournament rules.',
-                    style: TextStyle(fontSize: 11, color: Colors.white70),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.white70,
+                    ),
                   ),
                 ),
               ),
+
               const SizedBox(height: 25),
+
               _continueButton(),
+
               const SizedBox(height: 15),
+
               const Center(
                 child: Text(
                   'FIREBASE REGISTRATION • NO PAYMENT COLLECTED',
@@ -350,6 +385,7 @@ class _TournamentRegistrationScreenState
                   ),
                 ),
               ),
+
               const SizedBox(height: 25),
             ],
           ),
@@ -386,17 +422,29 @@ class _TournamentRegistrationScreenState
               letterSpacing: 1.3,
             ),
           ),
+
           const SizedBox(height: 10),
+
           Text(
             widget.tournamentName,
-            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+            style: const TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w900,
+            ),
           ),
+
           const SizedBox(height: 7),
+
           Text(
             'BGMI • ${widget.mode} • ${widget.mapName}',
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+            ),
           ),
+
           const SizedBox(height: 18),
+
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -415,12 +463,20 @@ class _TournamentRegistrationScreenState
       children: [
         Text(
           label,
-          style: const TextStyle(color: Colors.white60, fontSize: 9),
+          style: const TextStyle(
+            color: Colors.white60,
+            fontSize: 9,
+          ),
         ),
+
         const SizedBox(height: 5),
+
         Text(
           value,
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+          style: const TextStyle(
+            fontWeight: FontWeight.w900,
+            fontSize: 15,
+          ),
         ),
       ],
     );
@@ -456,9 +512,14 @@ class _TournamentRegistrationScreenState
       children: [
         Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 12,
+          ),
         ),
+
         const SizedBox(height: 9),
+
         TextFormField(
           controller: controller,
           keyboardType: keyboardType,
@@ -467,7 +528,10 @@ class _TournamentRegistrationScreenState
           decoration: InputDecoration(
             counterText: '',
             hintText: hint,
-            hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+            hintStyle: const TextStyle(
+              color: Colors.white38,
+              fontSize: 12,
+            ),
             prefixIcon: Icon(icon, color: red, size: 20),
             filled: true,
             fillColor: card,
@@ -490,7 +554,10 @@ class _TournamentRegistrationScreenState
           ),
           validator: (value) {
             final text = value?.trim() ?? '';
-            if (text.isEmpty) return 'This field is required';
+
+            if (text.isEmpty) {
+              return 'This field is required';
+            }
 
             if (label == 'BGMI Character ID' &&
                 !RegExp(r'^\d{5,20}$').hasMatch(text)) {

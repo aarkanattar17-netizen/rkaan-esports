@@ -280,160 +280,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   }
 
   Widget _tournamentDetails(String tournamentId) {
-    final firestore = FirebaseFirestore.instance;
-
-    final tournamentRef =
-        firestore.collection('tournaments').doc(tournamentId);
-
-    final roomRef =
-        firestore.collection('tournament_rooms').doc(tournamentId);
-
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: tournamentRef.snapshots(),
-      builder: (context, tournamentSnapshot) {
-        if (tournamentSnapshot.hasError) {
-          debugPrint(
-            'Tournament details Firebase error: '
-            '${tournamentSnapshot.error}',
-          );
-          return const Text(
-            'Could not load match details.',
-            style: TextStyle(color: Colors.redAccent),
-          );
-        }
-
-        if (!tournamentSnapshot.hasData ||
-            !tournamentSnapshot.data!.exists) {
-          return const SizedBox.shrink();
-        }
-
-        final tournamentData =
-            tournamentSnapshot.data!.data() ?? {};
-
-        final matchTime = _dateValue(tournamentData['matchTime']);
-
-        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: roomRef.snapshots(),
-          builder: (context, roomSnapshot) {
-            if (roomSnapshot.hasError) {
-              debugPrint(
-                'Tournament room Firebase error: '
-                '${roomSnapshot.error}',
-              );
-
-              return const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'ROOM DETAILS',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: 1,
-                    ),
-                  ),
-                  SizedBox(height: 10),
-                  Text(
-                    'Room details could not be loaded. '
-                    'Please check Firestore permissions.',
-                    style: TextStyle(
-                      color: Colors.redAccent,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              );
-            }
-
-            final roomData = roomSnapshot.data?.data() ?? {};
-
-            final roomId =
-                roomData['roomId']?.toString().trim() ?? '';
-
-            final roomPassword =
-                roomData['roomPassword']?.toString().trim() ?? '';
-
-            final roomPublished =
-                roomData['roomPublished'] == true;
-
-            final showRoomDetails = roomPublished &&
-                roomId.isNotEmpty &&
-                roomPassword.isNotEmpty;
-
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Divider(color: Colors.white12),
-                const SizedBox(height: 12),
-                const Text(
-                  'MATCH COUNTDOWN',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (matchTime.year == 2000)
-                  const Text(
-                    'Match time will be announced by the admin.',
-                    style: TextStyle(
-                      color: Colors.white54,
-                      fontSize: 11,
-                    ),
-                  )
-                else
-                  _MatchCountdown(matchTime: matchTime),
-                const SizedBox(height: 16),
-                const Text(
-                  'ROOM DETAILS',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                if (showRoomDetails) ...[
-                  _detailRow(
-                    Icons.meeting_room,
-                    'ROOM ID',
-                    roomId,
-                  ),
-                  const SizedBox(height: 12),
-                  _detailRow(
-                    Icons.lock_outline,
-                    'ROOM PASSWORD',
-                    roomPassword,
-                  ),
-                ] else
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.04),
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: Colors.white10),
-                    ),
-                    child: const Text(
-                      'Room ID and password will appear here when '
-                      'the admin publishes them.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white60,
-                        fontSize: 10,
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        );
-      },
-    );
+    return _TournamentDetails(tournamentId: tournamentId);
   }
 
   DateTime _dateValue(dynamic value) {
@@ -455,7 +302,6 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     return '$day/$month/${date.year}';
   }
 
-  // Fixed alignment: every value uses the same right-aligned column.
   Widget _detailRow(IconData icon, String label, String value) {
     return Row(
       children: [
@@ -520,48 +366,39 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   }
 }
 
-class _MatchCountdown extends StatefulWidget {
-  final DateTime matchTime;
+// Tournament countdown and room details.
+class _TournamentDetails extends StatefulWidget {
+  final String tournamentId;
 
-  const _MatchCountdown({required this.matchTime});
+  const _TournamentDetails({
+    required this.tournamentId,
+  });
 
   @override
-  State<_MatchCountdown> createState() => _MatchCountdownState();
+  State<_TournamentDetails> createState() =>
+      _TournamentDetailsState();
 }
 
-class _MatchCountdownState extends State<_MatchCountdown> {
+class _TournamentDetailsState extends State<_TournamentDetails> {
+  static const red = Color(0xFFE50914);
+
   Timer? _timer;
-  late Duration _remaining;
+  DateTime _now = DateTime.now();
 
   @override
   void initState() {
     super.initState();
-    _remaining = _calculateRemaining();
 
     _timer = Timer.periodic(
       const Duration(seconds: 1),
       (_) {
         if (mounted) {
           setState(() {
-            _remaining = _calculateRemaining();
+            _now = DateTime.now();
           });
         }
       },
     );
-  }
-
-  @override
-  void didUpdateWidget(covariant _MatchCountdown oldWidget) {
-    super.didUpdateWidget(oldWidget);
-
-    if (oldWidget.matchTime != widget.matchTime) {
-      _remaining = _calculateRemaining();
-    }
-  }
-
-  Duration _calculateRemaining() {
-    final difference = widget.matchTime.difference(DateTime.now());
-    return difference.isNegative ? Duration.zero : difference;
   }
 
   @override
@@ -570,27 +407,149 @@ class _MatchCountdownState extends State<_MatchCountdown> {
     super.dispose();
   }
 
-  String _twoDigits(int value) {
-    return value.toString().padLeft(2, '0');
+  DateTime _dateValue(dynamic value) {
+    if (value is Timestamp) return value.toDate();
+    if (value is DateTime) return value;
+    if (value is String) {
+      return DateTime.tryParse(value) ?? DateTime(2000);
+    }
+    return DateTime(2000);
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_remaining == Duration.zero) {
-      return const Text(
-        'MATCH STARTED',
-        style: TextStyle(
-          color: Colors.greenAccent,
-          fontWeight: FontWeight.w900,
-          fontSize: 15,
-        ),
-      );
-    }
+    final firestore = FirebaseFirestore.instance;
 
-    final days = _remaining.inDays;
-    final hours = _remaining.inHours.remainder(24);
-    final minutes = _remaining.inMinutes.remainder(60);
-    final seconds = _remaining.inSeconds.remainder(60);
+    final tournamentRef = firestore
+        .collection('tournaments')
+        .doc(widget.tournamentId);
+
+    final roomRef = firestore
+        .collection('tournament_rooms')
+        .doc(widget.tournamentId);
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: tournamentRef.snapshots(),
+      builder: (context, tournamentSnapshot) {
+        if (tournamentSnapshot.hasError ||
+            !tournamentSnapshot.hasData ||
+            !tournamentSnapshot.data!.exists) {
+          return const SizedBox.shrink();
+        }
+
+        final tournamentData =
+            tournamentSnapshot.data!.data() ?? {};
+
+        final matchTime = _dateValue(tournamentData['matchTime']);
+
+        final hasMatchTime = matchTime.year != 2000;
+        final difference = hasMatchTime
+            ? matchTime.difference(_now)
+            : Duration.zero;
+
+        final matchStarted =
+            hasMatchTime && !difference.isPositive;
+
+        final withinTenMinutes = hasMatchTime &&
+            difference > Duration.zero &&
+            difference <= const Duration(minutes: 10);
+
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: roomRef.snapshots(),
+          builder: (context, roomSnapshot) {
+            // A permission denial while roomPublished is false is expected.
+            // Treat it as unpublished instead of showing a Firebase error.
+            final roomData = roomSnapshot.hasError
+                ? <String, dynamic>{}
+                : roomSnapshot.data?.data() ?? {};
+
+            final roomId =
+                roomData['roomId']?.toString().trim() ?? '';
+
+            final roomPassword =
+                roomData['roomPassword']?.toString().trim() ?? '';
+
+            final roomPublished =
+                roomData['roomPublished'] == true;
+
+            final showRoomDetails = roomPublished &&
+                roomId.isNotEmpty &&
+                roomPassword.isNotEmpty;
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Divider(color: Colors.white12),
+                const SizedBox(height: 12),
+                const Text(
+                  'MATCH COUNTDOWN',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (!hasMatchTime)
+                  const Text(
+                    'Match time will be announced by the admin.',
+                    style: TextStyle(
+                      color: Colors.white54,
+                      fontSize: 11,
+                    ),
+                  )
+                else if (matchStarted)
+                  const Text(
+                    'MATCH STARTED',
+                    style: TextStyle(
+                      color: Colors.greenAccent,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 15,
+                    ),
+                  )
+                else
+                  _countdown(difference),
+                const SizedBox(height: 16),
+                const Text(
+                  'ROOM DETAILS',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (showRoomDetails) ...[
+                  _roomRow(Icons.meeting_room, 'ROOM ID', roomId),
+                  const SizedBox(height: 12),
+                  _roomRow(
+                    Icons.lock_outline,
+                    'ROOM PASSWORD',
+                    roomPassword,
+                  ),
+                ] else
+                  _roomMessage(
+                    matchStarted
+                        ? 'The match has started. Room details are no longer available.'
+                        : withinTenMinutes
+                            ? 'Waiting for admin to publish Room ID & Password.'
+                            : 'Room ID & Password will appear 10 minutes before the match starts.',
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _countdown(Duration remaining) {
+    final days = remaining.inDays;
+    final hours = remaining.inHours.remainder(24);
+    final minutes = remaining.inMinutes.remainder(60);
+    final seconds = remaining.inSeconds.remainder(60);
 
     return Container(
       width: double.infinity,
@@ -609,9 +568,9 @@ class _MatchCountdownState extends State<_MatchCountdown> {
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _timeUnit(days.toString(), 'DAYS'),
-          _timeUnit(_twoDigits(hours), 'HOURS'),
-          _timeUnit(_twoDigits(minutes), 'MINUTES'),
-          _timeUnit(_twoDigits(seconds), 'SECONDS'),
+          _timeUnit(hours.toString().padLeft(2, '0'), 'HOURS'),
+          _timeUnit(minutes.toString().padLeft(2, '0'), 'MINUTES'),
+          _timeUnit(seconds.toString().padLeft(2, '0'), 'SECONDS'),
         ],
       ),
     );
@@ -638,6 +597,54 @@ class _MatchCountdownState extends State<_MatchCountdown> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _roomRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, color: red, size: 17),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white54,
+            fontSize: 10,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.right,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _roomMessage(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.04),
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white60,
+          fontSize: 11,
+          height: 1.5,
+        ),
+      ),
     );
   }
 }

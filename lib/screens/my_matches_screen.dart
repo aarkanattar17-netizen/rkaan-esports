@@ -279,8 +279,6 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     );
   }
 
-  // Match time comes from tournaments.
-  // Room credentials come from tournament_rooms/{tournamentId}.
   Widget _tournamentDetails(String tournamentId) {
     final firestore = FirebaseFirestore.instance;
 
@@ -457,6 +455,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     return '$day/$month/${date.year}';
   }
 
+  // Fixed alignment: every value uses the same right-aligned column.
   Widget _detailRow(IconData icon, String label, String value) {
     return Row(
       children: [
@@ -469,8 +468,8 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
             fontSize: 10,
           ),
         ),
-        const Spacer(),
-        Flexible(
+        const SizedBox(width: 12),
+        Expanded(
           child: Text(
             value,
             textAlign: TextAlign.right,
@@ -562,7 +561,6 @@ class _MatchCountdownState extends State<_MatchCountdown> {
 
   Duration _calculateRemaining() {
     final difference = widget.matchTime.difference(DateTime.now());
-
     return difference.isNegative ? Duration.zero : difference;
   }
 

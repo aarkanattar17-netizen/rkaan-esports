@@ -163,7 +163,6 @@ class _TournamentRegistrationScreenState
 
         transaction.update(tournamentRef, {
           'joinedCount': joinedCount + 1,
-          'updatedAt': FieldValue.serverTimestamp(),
         });
 
         transaction.set(

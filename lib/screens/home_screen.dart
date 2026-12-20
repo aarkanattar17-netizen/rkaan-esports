@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'tournament_screen.dart';
 import 'my_matches_screen.dart';
@@ -143,95 +144,167 @@ class DashboardPage extends StatelessWidget {
     context.findAncestorStateOfType<_HomeScreenState>()?.openTab(index);
   }
 
+  String _text(dynamic value, [String fallback = 'Not set']) {
+    if (value == null) return fallback;
+    final result = value.toString().trim();
+    return result.isEmpty ? fallback : result;
+  }
+
+  String _money(dynamic value) {
+    if (value == null) return '₹0';
+    if (value is num) return '₹${value.toStringAsFixed(0)}';
+    final result = value.toString().trim();
+    if (result.isEmpty) return '₹0';
+    return result.startsWith('₹') ? result : '₹$result';
+  }
+
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _heroBanner(context),
-          const SizedBox(height: 19),
-          _quickAccess(context),
-          const SizedBox(height: 25),
-          _sectionHeading(
-            icon: Icons.sports_esports,
-            title: 'CUSTOM TOURNAMENTS',
-            subtitle: 'Classic matches • Solo / Duo / Squad',
-            onViewAll: () => openTab(context, 1),
-          ),
-          const SizedBox(height: 12),
-          _TournamentCard(
-            title: 'SOLO BATTLE',
-            format: 'SOLO',
-            map: 'Erangel',
-            entry: '₹30',
-            prize: '₹1,000',
-            rewardLabel: 'KILL REWARD',
-            reward: '₹15 / Kill',
-            tag: 'SOLO',
-            icon: Icons.person,
-            onRegister: () => openTab(context, 1),
-          ),
-          const SizedBox(height: 12),
-          _TournamentCard(
-            title: 'SQUAD CLASH',
-            format: 'SQUAD',
-            map: 'Miramar',
-            entry: '₹20',
-            prize: '₹2,000',
-            rewardLabel: 'KILL REWARD',
-            reward: '₹15 / Kill',
-            tag: 'SQUAD',
-            icon: Icons.groups,
-            onRegister: () => openTab(context, 1),
-          ),
-          const SizedBox(height: 25),
-          _sectionHeading(
-            icon: Icons.gps_fixed,
-            title: 'TDM TOURNAMENTS',
-            subtitle: 'Team Deathmatch • Fast matches',
-            onViewAll: () => openTab(context, 1),
-          ),
-          const SizedBox(height: 12),
-          _TournamentCard(
-            title: 'TDM 4v4',
-            format: '4 VS 4',
-            map: 'Warehouse',
-            entry: '₹10',
-            prize: '₹500',
-            rewardLabel: 'MVP REWARD',
-            reward: '₹100',
-            tag: '4v4 TDM',
-            icon: Icons.groups,
-            onRegister: () => openTab(context, 1),
-          ),
-          const SizedBox(height: 12),
-          _TournamentCard(
-            title: 'TDM 2v2',
-            format: '2 VS 2',
-            map: 'Hangar',
-            entry: '₹10',
-            prize: '₹200',
-            rewardLabel: 'MVP REWARD',
-            reward: '₹50',
-            tag: '2v2 TDM',
-            icon: Icons.groups,
-            onRegister: () => openTab(context, 1),
-          ),
-          const SizedBox(height: 22),
-          const Center(
-            child: Text(
-              'RKAAN ESPORTS • TOURNAMENT PREVIEW',
-              style: TextStyle(
-                color: Colors.white30,
-                fontSize: 9,
-                letterSpacing: 1.3,
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance.collection('tournaments').snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'Could not load tournaments. Please check your connection.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70),
               ),
             ),
+          );
+        }
+
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: CircularProgressIndicator(color: red),
+          );
+        }
+
+        final documents = snapshot.data?.docs ?? [];
+        final customTournaments = documents.where((document) {
+          return _text(document.data()['type'], '').toLowerCase() == 'custom';
+        }).toList();
+        final tdmTournaments = documents.where((document) {
+          return _text(document.data()['type'], '').toLowerCase() == 'tdm';
+        }).toList();
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _heroBanner(context),
+              const SizedBox(height: 19),
+              _quickAccess(context),
+              const SizedBox(height: 25),
+              _sectionHeading(
+                icon: Icons.sports_esports,
+                title: 'CUSTOM TOURNAMENTS',
+                subtitle: 'Classic matches • Solo / Duo / Squad',
+                onViewAll: () => openTab(context, 1),
+              ),
+              const SizedBox(height: 12),
+              if (customTournaments.isEmpty)
+                _emptyTournamentMessage('No Custom tournaments available right now.')
+              else
+                ...customTournaments.map((document) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _buildTournamentCard(
+                      document.id,
+                      document.data(),
+                      context,
+                      isTdm: false,
+                    ),
+                  );
+                }),
+              const SizedBox(height: 13),
+              _sectionHeading(
+                icon: Icons.gps_fixed,
+                title: 'TDM TOURNAMENTS',
+                subtitle: 'Team Deathmatch • Fast matches',
+                onViewAll: () => openTab(context, 1),
+              ),
+              const SizedBox(height: 12),
+              if (tdmTournaments.isEmpty)
+                _emptyTournamentMessage('No TDM tournaments available right now.')
+              else
+                ...tdmTournaments.map((document) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: _buildTournamentCard(
+                      document.id,
+                      document.data(),
+                      context,
+                      isTdm: true,
+                    ),
+                  );
+                }),
+              const SizedBox(height: 22),
+              const Center(
+                child: Text(
+                  'RKAAN ESPORTS • LIVE TOURNAMENTS',
+                  style: TextStyle(
+                    color: Colors.white30,
+                    fontSize: 9,
+                    letterSpacing: 1.3,
+                  ),
+                ),
+              ),
+            ],
           ),
-        ],
+        );
+      },
+    );
+  }
+
+  Widget _emptyTournamentMessage(String message) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white12),
       ),
+      child: Text(
+        message,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Colors.white54, fontSize: 11),
+      ),
+    );
+  }
+
+  Widget _buildTournamentCard(
+    String tournamentId,
+    Map<String, dynamic> data,
+    BuildContext context, {
+    required bool isTdm,
+  }) {
+    final title = _text(data['name'], 'Unnamed Tournament');
+    final mode = _text(data['mode'], isTdm ? 'TDM' : 'Not set');
+    final mapName = _text(data['mapName']);
+    final entry = _money(data['entryFee']);
+    final prize = _money(data['prizePool']);
+    final reward = isTdm
+        ? _money(data['mvpReward'])
+        : '${_money(data['perKillPrize'])} / Kill';
+    final format = mode.toUpperCase().replaceAll(' VS ', ' VS ');
+    final tag = isTdm ? '$mode TDM' : mode;
+
+    return _TournamentCard(
+      title: title,
+      format: format,
+      map: mapName,
+      entry: entry,
+      prize: prize,
+      rewardLabel: isTdm ? 'MVP REWARD' : 'KILL REWARD',
+      reward: reward,
+      tag: tag,
+      icon: isTdm ? Icons.groups : (mode.toUpperCase() == 'SOLO' ? Icons.person : Icons.groups),
+      onRegister: () => openTab(context, 1),
     );
   }
 
@@ -314,7 +387,7 @@ class DashboardPage extends StatelessWidget {
                 ),
               ],
             ),
-          ),
+            ),
           const SizedBox(width: 8),
           Container(
             width: 92,

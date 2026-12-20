@@ -1,32 +1,90 @@
-
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'tournament_registration_screen.dart';
 
 class TournamentDetailsScreen extends StatelessWidget {
+  final String tournamentId;
   final String tournamentName;
+  final String type;
   final String mode;
   final String mapName;
   final String entryFee;
   final String prizePool;
   final String players;
   final String status;
+  final dynamic matchTime;
+  final String perKillPrize;
+  final String mvpSurvivalBonus;
+  final String mvpReward;
+  final int joinedCount;
+  final int maxParticipants;
 
   const TournamentDetailsScreen({
     super.key,
-    this.tournamentName = 'SOLO BATTLE',
+    required this.tournamentId,
+    required this.tournamentName,
+    this.type = 'Custom',
     this.mode = 'SOLO',
     this.mapName = 'ERANGEL',
-    this.entryFee = '₹30',
-    this.prizePool = '₹1,000',
-    this.players = '42/100',
-    this.status = 'UPCOMING',
+    this.entryFee = '₹0',
+    this.prizePool = 'Not specified',
+    this.players = '0/0',
+    this.status = 'CLOSED',
+    this.matchTime,
+    this.perKillPrize = '₹0',
+    this.mvpSurvivalBonus = '₹0',
+    this.mvpReward = '₹0',
+    this.joinedCount = 0,
+    this.maxParticipants = 0,
   });
 
   static const red = Color(0xFFE50914);
   static const card = Color(0xFF191919);
 
+  bool get isTdm => type.toLowerCase() == 'tdm';
+
+  String get currentStatus {
+    if (maxParticipants > 0 && joinedCount >= maxParticipants) {
+      return 'FULL';
+    }
+    if (status.toLowerCase() != 'open') {
+      return 'CLOSED';
+    }
+    return 'OPEN';
+  }
+
+  String get matchDate {
+    final date = _dateTime;
+    if (date == null) return 'Not announced';
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
+  }
+
+  String get matchClock {
+    final date = _dateTime;
+    if (date == null) return 'Not announced';
+    final hour24 = date.hour;
+    final hour = hour24 % 12 == 0 ? 12 : hour24 % 12;
+    final minute = date.minute.toString().padLeft(2, '0');
+    final period = hour24 >= 12 ? 'PM' : 'AM';
+    return '${hour.toString().padLeft(2, '0')}:$minute $period';
+  }
+
+  DateTime? get _dateTime {
+    if (matchTime is Timestamp) {
+      return (matchTime as Timestamp).toDate().toLocal();
+    }
+    if (matchTime is DateTime) {
+      return (matchTime as DateTime).toLocal();
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final full = currentStatus == 'FULL';
+    final open = currentStatus == 'OPEN';
+
     return Scaffold(
       backgroundColor: const Color(0xFF090909),
       appBar: AppBar(
@@ -56,7 +114,7 @@ class TournamentDetailsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 7),
             Text(
-              'BGMI • $mode • $mapName',
+              'BGMI • ${type.toUpperCase()} • $mode • $mapName',
               style: const TextStyle(
                 color: Colors.white54,
                 fontSize: 12,
@@ -71,17 +129,20 @@ class TournamentDetailsScreen extends StatelessWidget {
               _InfoRow(
                 icon: Icons.flag,
                 title: 'STATUS',
-                value: status,
+                value: currentStatus,
+                valueColor: open
+                    ? Colors.greenAccent
+                    : (full ? Colors.orangeAccent : Colors.redAccent),
               ),
               _InfoRow(
                 icon: Icons.calendar_month,
                 title: 'MATCH DATE',
-                value: 'To be announced',
+                value: matchDate,
               ),
               _InfoRow(
                 icon: Icons.access_time,
                 title: 'MATCH TIME',
-                value: 'To be announced',
+                value: matchClock,
               ),
               _InfoRow(
                 icon: Icons.map,
@@ -99,19 +160,32 @@ class TournamentDetailsScreen extends StatelessWidget {
             const SizedBox(height: 12),
             _infoBox([
               _InfoRow(
-                icon: Icons.emoji_events,
-                title: 'DISPLAYED PRIZE POOL',
-                value: prizePool,
-              ),
-              _InfoRow(
                 icon: Icons.confirmation_number,
-                title: 'DISPLAYED ENTRY FEE',
+                title: 'ENTRY FEE',
                 value: entryFee,
               ),
+              if (isTdm)
+                _InfoRow(
+                  icon: Icons.emoji_events,
+                  title: 'MVP REWARD',
+                  value: mvpReward,
+                )
+              else ...[
+                _InfoRow(
+                  icon: Icons.bolt,
+                  title: 'PER KILL PRIZE',
+                  value: perKillPrize,
+                ),
+                _InfoRow(
+                  icon: Icons.military_tech,
+                  title: 'MVP SURVIVAL BONUS',
+                  value: mvpSurvivalBonus,
+                ),
+              ],
               _InfoRow(
                 icon: Icons.people,
                 title: 'PLAYER SLOTS',
-                value: players,
+                value: '$joinedCount/$maxParticipants',
               ),
             ]),
             const SizedBox(height: 25),
@@ -119,7 +193,7 @@ class TournamentDetailsScreen extends StatelessWidget {
             const SizedBox(height: 12),
             _rules(),
             const SizedBox(height: 28),
-            _joinButton(context),
+            _joinButton(),
             const SizedBox(height: 25),
           ],
         ),
@@ -177,9 +251,17 @@ class TournamentDetailsScreen extends StatelessWidget {
       children: [
         _statCard('ENTRY FEE', entryFee, Icons.confirmation_number),
         const SizedBox(width: 9),
-        _statCard('PRIZE POOL', prizePool, Icons.emoji_events),
+        _statCard(
+          isTdm ? 'MVP REWARD' : 'PER KILL',
+          isTdm ? mvpReward : perKillPrize,
+          Icons.emoji_events,
+        ),
         const SizedBox(width: 9),
-        _statCard('PLAYERS', players, Icons.people),
+        _statCard(
+          'PLAYERS',
+          '$joinedCount/$maxParticipants',
+          Icons.people,
+        ),
       ],
     );
   }
@@ -297,37 +379,30 @@ class TournamentDetailsScreen extends StatelessWidget {
     );
   }
 
-  Widget _joinButton(BuildContext context) {
+  Widget _joinButton() {
+    final label = currentStatus == 'FULL'
+        ? 'TOURNAMENT FULL'
+        : (currentStatus == 'CLOSED'
+            ? 'REGISTRATION CLOSED'
+            : 'REGISTRATION COMING SOON');
+
     return SizedBox(
       width: double.infinity,
       height: 53,
       child: ElevatedButton(
-        onPressed: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => TournamentRegistrationScreen(
-                tournamentName: tournamentName,
-                mode: mode,
-                mapName: mapName,
-                entryFee: entryFee,
-                prizePool: prizePool,
-              ),
-            ),
-          );
-        },
+        onPressed: null,
         style: ElevatedButton.styleFrom(
-          backgroundColor: red,
-          foregroundColor: Colors.white,
+          disabledBackgroundColor: Colors.white12,
+          disabledForegroundColor: Colors.white54,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(11),
           ),
         ),
-        child: const Text(
-          'JOIN TOURNAMENT',
-          style: TextStyle(
+        child: Text(
+          label,
+          style: const TextStyle(
             fontWeight: FontWeight.w900,
-            letterSpacing: 1.3,
+            letterSpacing: 1.1,
           ),
         ),
       ),
@@ -339,11 +414,13 @@ class _InfoRow extends StatelessWidget {
   final IconData icon;
   final String title;
   final String value;
+  final Color? valueColor;
 
   const _InfoRow({
     required this.icon,
     required this.title,
     required this.value,
+    this.valueColor,
   });
 
   @override
@@ -367,7 +444,8 @@ class _InfoRow extends StatelessWidget {
             child: Text(
               value,
               textAlign: TextAlign.right,
-              style: const TextStyle(
+              style: TextStyle(
+                color: valueColor ?? Colors.white,
                 fontSize: 11,
                 fontWeight: FontWeight.bold,
               ),

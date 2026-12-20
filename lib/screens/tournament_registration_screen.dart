@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -45,6 +46,17 @@ class _TournamentRegistrationScreenState
   bool confirmed = false;
   bool isSaving = false;
 
+  late String _displayPrizePool;
+
+  @override
+  void initState() {
+    super.initState();
+
+    _displayPrizePool = widget.prizePool.trim().isEmpty
+        ? 'Not specified'
+        : widget.prizePool;
+  }
+
   @override
   void dispose() {
     usernameController.dispose();
@@ -65,9 +77,12 @@ class _TournamentRegistrationScreenState
     }
 
     final user = FirebaseAuth.instance.currentUser;
+
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please log in before registering.')),
+        const SnackBar(
+          content: Text('Please log in before registering.'),
+        ),
       );
       return;
     }
@@ -76,9 +91,13 @@ class _TournamentRegistrationScreenState
 
     try {
       final firestore = FirebaseFirestore.instance;
+
       final tournamentRef =
           firestore.collection('tournaments').doc(widget.tournamentId);
-      final userRef = firestore.collection('users').doc(user.uid);
+
+      final userRef =
+          firestore.collection('users').doc(user.uid);
+
       final registrationRef = firestore
           .collection('tournament_registrations')
           .doc('${user.uid}_${widget.tournamentId}');
@@ -86,11 +105,18 @@ class _TournamentRegistrationScreenState
       final username = usernameController.text.trim();
       final characterId = characterIdController.text.trim();
 
+      var actualPrizePool = widget.prizePool;
+
       await firestore.runTransaction<void>((transaction) async {
         // Read every document before writing anything.
-        final tournamentSnapshot = await transaction.get(tournamentRef);
-        final userSnapshot = await transaction.get(userRef);
-        final registrationSnapshot = await transaction.get(registrationRef);
+        final tournamentSnapshot =
+            await transaction.get(tournamentRef);
+
+        final userSnapshot =
+            await transaction.get(userRef);
+
+        final registrationSnapshot =
+            await transaction.get(registrationRef);
 
         if (!tournamentSnapshot.exists) {
           throw TournamentClosedException();
@@ -101,11 +127,11 @@ class _TournamentRegistrationScreenState
         }
 
         final profile = userSnapshot.data() ?? {};
+
         final accountStatus =
             profile['accountStatus']?.toString() ?? 'Active';
 
-        // Use the phone number already saved in the player's profile.
-        // Players do not need to enter it again during registration.
+        // Use the phone number saved in the player's profile.
         var mobile = (profile['phone'] ??
                 profile['mobile'] ??
                 profile['phoneNumber'] ??
@@ -130,9 +156,25 @@ class _TournamentRegistrationScreenState
         }
 
         final tournament = tournamentSnapshot.data() ?? {};
-        final status = tournament['status']?.toString().toLowerCase();
+
+        // Read the fixed prize pool directly from the tournament.
+        final savedPrizePool = tournament['prizePool'];
+
+        if (savedPrizePool != null &&
+            savedPrizePool.toString().trim().isNotEmpty) {
+          actualPrizePool = savedPrizePool.toString().trim();
+        }
+
+        if (actualPrizePool.trim().isEmpty) {
+          actualPrizePool = 'Not specified';
+        }
+
+        final status =
+            tournament['status']?.toString().toLowerCase();
+
         final joinedCount =
             (tournament['joinedCount'] as num?)?.toInt() ?? 0;
+
         final maxParticipants =
             (tournament['maxParticipants'] as num?)?.toInt() ?? 0;
 
@@ -140,11 +182,12 @@ class _TournamentRegistrationScreenState
           throw TournamentClosedException();
         }
 
-        if (maxParticipants <= 0 || joinedCount >= maxParticipants) {
+        if (maxParticipants <= 0 ||
+            joinedCount >= maxParticipants) {
           throw TournamentFullException();
         }
 
-        // Registration and slot count are committed atomically.
+        // Save registration and slot count atomically.
         transaction.set(registrationRef, {
           'userId': user.uid,
           'tournamentId': widget.tournamentId,
@@ -153,7 +196,7 @@ class _TournamentRegistrationScreenState
           'mode': widget.mode,
           'mapName': widget.mapName,
           'entryFee': widget.entryFee,
-          'prizePool': widget.prizePool,
+          'prizePool': actualPrizePool,
           'username': username,
           'characterId': characterId,
           'mobile': mobile,
@@ -178,6 +221,10 @@ class _TournamentRegistrationScreenState
 
       if (!mounted) return;
 
+      setState(() {
+        _displayPrizePool = actualPrizePool;
+      });
+
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
@@ -196,7 +243,10 @@ class _TournamentRegistrationScreenState
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('DONE', style: TextStyle(color: red)),
+              child: const Text(
+                'DONE',
+                style: TextStyle(color: red),
+              ),
             ),
           ],
         ),
@@ -212,7 +262,7 @@ class _TournamentRegistrationScreenState
     } on ProfilePhoneMissingException {
       _showMessage(
         'PHONE NUMBER MISSING',
-        'Your player profile does not have a valid mobile number. ' 
+        'Your player profile does not have a valid mobile number. '
             'Please update your phone number in Edit Profile before joining a tournament.',
       );
     } on TournamentFullException {
@@ -238,19 +288,28 @@ class _TournamentRegistrationScreenState
       debugPrint('Registration error: $error');
       _showGenericError();
     } finally {
-      if (mounted) setState(() => isSaving = false);
+      if (mounted) {
+        setState(() => isSaving = false);
+      }
     }
   }
 
-  Future<void> _showMessage(String title, String message) async {
+  Future<void> _showMessage(
+    String title,
+    String message,
+  ) async {
     if (!mounted) return;
+
     await showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: card,
         title: Text(
           title,
-          style: const TextStyle(color: red, fontWeight: FontWeight.w900),
+          style: const TextStyle(
+            color: red,
+            fontWeight: FontWeight.w900,
+          ),
         ),
         content: Text(
           message,
@@ -259,7 +318,10 @@ class _TournamentRegistrationScreenState
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('OK', style: TextStyle(color: red)),
+            child: const Text(
+              'OK',
+              style: TextStyle(color: red),
+            ),
           ),
         ],
       ),
@@ -268,6 +330,7 @@ class _TournamentRegistrationScreenState
 
   void _showGenericError() {
     if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text(
@@ -331,12 +394,19 @@ class _TournamentRegistrationScreenState
                 ),
                 child: const Row(
                   children: [
-                    Icon(Icons.phone_android, color: red, size: 19),
+                    Icon(
+                      Icons.phone_android,
+                      color: red,
+                      size: 19,
+                    ),
                     SizedBox(width: 10),
                     Expanded(
                       child: Text(
                         'Your registered mobile number will be used automatically from your player profile.',
-                        style: TextStyle(color: Colors.white70, fontSize: 11),
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
                   ],
@@ -363,10 +433,13 @@ class _TournamentRegistrationScreenState
                   title: const Text(
                     'I confirm that my BGMI details are correct and I agree '
                     'to follow the tournament rules.',
-                    style: TextStyle(fontSize: 11, color: Colors.white70),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.white70,
+                    ),
                   ),
                 ),
-                ),
+              ),
               const SizedBox(height: 25),
               _continueButton(),
               const SizedBox(height: 15),
@@ -420,19 +493,25 @@ class _TournamentRegistrationScreenState
           const SizedBox(height: 10),
           Text(
             widget.tournamentName,
-            style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900),
+            style: const TextStyle(
+              fontSize: 21,
+              fontWeight: FontWeight.w900,
+            ),
           ),
           const SizedBox(height: 7),
           Text(
             'BGMI • ${widget.mode} • ${widget.mapName}',
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 11,
+            ),
           ),
           const SizedBox(height: 18),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               _summary('ENTRY FEE', widget.entryFee),
-              _summary('PRIZE POOL', widget.prizePool),
+              _summary('PRIZE POOL', _displayPrizePool),
             ],
           ),
         ],
@@ -446,12 +525,18 @@ class _TournamentRegistrationScreenState
       children: [
         Text(
           label,
-          style: const TextStyle(color: Colors.white60, fontSize: 9),
+          style: const TextStyle(
+            color: Colors.white60,
+            fontSize: 9,
+          ),
         ),
         const SizedBox(height: 5),
         Text(
           value,
-          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+          style: const TextStyle(
+            fontWeight: FontWeight.w900,
+            fontSize: 15,
+          ),
         ),
       ],
     );
@@ -460,7 +545,11 @@ class _TournamentRegistrationScreenState
   Widget _sectionTitle(String title) {
     return Row(
       children: [
-        Container(width: 4, height: 19, color: red),
+        Container(
+          width: 4,
+          height: 19,
+          color: red,
+        ),
         const SizedBox(width: 10),
         Text(
           title,
@@ -487,7 +576,10 @@ class _TournamentRegistrationScreenState
       children: [
         Text(
           label,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 12,
+          ),
         ),
         const SizedBox(height: 9),
         TextFormField(
@@ -498,7 +590,10 @@ class _TournamentRegistrationScreenState
           decoration: InputDecoration(
             counterText: '',
             hintText: hint,
-            hintStyle: const TextStyle(color: Colors.white38, fontSize: 12),
+            hintStyle: const TextStyle(
+              color: Colors.white38,
+              fontSize: 12,
+            ),
             prefixIcon: Icon(icon, color: red, size: 20),
             filled: true,
             fillColor: card,
@@ -521,7 +616,10 @@ class _TournamentRegistrationScreenState
           ),
           validator: (value) {
             final text = value?.trim() ?? '';
-            if (text.isEmpty) return 'This field is required';
+
+            if (text.isEmpty) {
+              return 'This field is required';
+            }
 
             if (label == 'BGMI Character ID' &&
                 !RegExp(r'^\d{5,20}$').hasMatch(text)) {

@@ -334,13 +334,21 @@ class _TournamentScreenState extends State<TournamentScreen> {
                   context,
                   MaterialPageRoute(
                     builder: (context) => TournamentDetailsScreen(
+                      tournamentId: tournamentId,
                       tournamentName: name,
+                      type: type,
                       mode: mode,
                       mapName: mapName,
                       entryFee: entryFee,
                       prizePool: 'Not specified',
                       players: players,
                       status: status,
+                      matchTime: data['matchTime'],
+                      perKillPrize: _money(data['perKillPrize']),
+                      mvpSurvivalBonus: _money(data['mvpSurvivalBonus']),
+                      mvpReward: _money(data['mvpReward']),
+                      joinedCount: joined,
+                      maxParticipants: maximum,
                     ),
                   ),
                 );

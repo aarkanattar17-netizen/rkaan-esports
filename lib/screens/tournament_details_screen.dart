@@ -194,7 +194,7 @@ class TournamentDetailsScreen extends StatelessWidget {
             const SizedBox(height: 12),
             _rules(),
             const SizedBox(height: 28),
-            _joinButton(),
+            _joinButton(context),
             const SizedBox(height: 25),
           ],
         ),
@@ -380,7 +380,7 @@ class TournamentDetailsScreen extends StatelessWidget {
     );
   }
 
-  Widget _joinButton() {
+  Widget _joinButton(BuildContext context) {
     final full = currentStatus == 'FULL';
     final open = currentStatus == 'OPEN';
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 import 'tournament_screen.dart';
 import 'my_matches_screen.dart';
@@ -294,17 +295,42 @@ class DashboardPage extends StatelessWidget {
     final format = mode.toUpperCase().replaceAll(' VS ', ' VS ');
     final tag = isTdm ? '$mode TDM' : mode;
 
-    return _TournamentCard(
-      title: title,
-      format: format,
-      map: mapName,
-      entry: entry,
-      prize: prize,
-      rewardLabel: isTdm ? 'MVP REWARD' : 'KILL REWARD',
-      reward: reward,
-      tag: tag,
-      icon: isTdm ? Icons.groups : (mode.toUpperCase() == 'SOLO' ? Icons.person : Icons.groups),
-      onRegister: () => openTab(context, 1),
+    final user = FirebaseAuth.instance.currentUser;
+
+    Widget buildCard({required bool alreadyJoined}) {
+      return _TournamentCard(
+        title: title,
+        format: format,
+        map: mapName,
+        entry: entry,
+        prize: prize,
+        rewardLabel: isTdm ? 'MVP REWARD' : 'KILL REWARD',
+        reward: reward,
+        tag: tag,
+        icon: isTdm
+            ? Icons.groups
+            : (mode.toUpperCase() == 'SOLO' ? Icons.person : Icons.groups),
+        alreadyJoined: alreadyJoined,
+        onRegister: () => openTab(context, 1),
+        onMyMatches: () => openTab(context, 2),
+      );
+    }
+
+    if (user == null) {
+      return buildCard(alreadyJoined: false);
+    }
+
+    final registrationId = '${user.uid}_$tournamentId';
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('tournament_registrations')
+          .doc(registrationId)
+          .snapshots(),
+      builder: (context, registrationSnapshot) {
+        final alreadyJoined =
+            registrationSnapshot.data?.exists == true;
+        return buildCard(alreadyJoined: alreadyJoined);
+      },
     );
   }
 
@@ -404,7 +430,7 @@ class DashboardPage extends StatelessWidget {
           ),
         ],
       ),
-    );
+        );
   }
 
   Widget _quickAccess(BuildContext context) {
@@ -539,6 +565,8 @@ class _TournamentCard extends StatelessWidget {
   final String tag;
   final IconData icon;
   final VoidCallback onRegister;
+  final VoidCallback onMyMatches;
+  final bool alreadyJoined;
 
   const _TournamentCard({
     required this.title,
@@ -551,6 +579,8 @@ class _TournamentCard extends StatelessWidget {
     required this.tag,
     required this.icon,
     required this.onRegister,
+    required this.onMyMatches,
+    required this.alreadyJoined,
   });
 
   static const red = Color(0xFFE50914);
@@ -686,19 +716,21 @@ class _TournamentCard extends StatelessWidget {
                 SizedBox(
                   height: 40,
                   child: ElevatedButton(
-                    onPressed: onRegister,
+                    onPressed: alreadyJoined ? onMyMatches : onRegister,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: red,
+                      backgroundColor: alreadyJoined
+                          ? const Color(0xFF247A45)
+                          : red,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    child: const Text(
-                      'REGISTER',
-                      style: TextStyle(
-                        fontSize: 10,
+                    child: Text(
+                      alreadyJoined ? 'GO TO MY MATCHES' : 'REGISTER',
+                      style: const TextStyle(
+                        fontSize: 9,
                         fontWeight: FontWeight.w900,
                       ),
                     ),
@@ -707,6 +739,21 @@ class _TournamentCard extends StatelessWidget {
               ],
             ),
           ),
+          if (alreadyJoined)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'ALREADY JOINED • View your registration and room ID & password when announced in My Matches.',
+                  style: TextStyle(
+                    color: Colors.greenAccent,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );

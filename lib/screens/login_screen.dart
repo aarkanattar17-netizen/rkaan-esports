@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -90,10 +89,33 @@ class _LoginScreenState extends State<LoginScreen> {
           'name': nameController.text.trim(),
           'email': email,
           'phone': phoneController.text.trim(),
-          'role': 'player',
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
         });
+      }
+
+      // Recreate a basic player profile if the Firestore document is missing.
+      // This also repairs accounts created in Authentication when an earlier
+      // profile save failed. Do not add role/accountStatus here: player rules
+      // intentionally reserve those fields for trusted admin operations.
+      final authenticatedUser = FirebaseAuth.instance.currentUser;
+      if (authenticatedUser != null) {
+        final profileRef = FirebaseFirestore.instance
+            .collection('users')
+            .doc(authenticatedUser.uid);
+
+        final profileSnapshot = await profileRef.get();
+
+        if (!profileSnapshot.exists) {
+          await profileRef.set({
+            'uid': authenticatedUser.uid,
+            'name': (authenticatedUser.displayName ?? '').trim(),
+            'email': authenticatedUser.email ?? email,
+            'phone': isLogin ? '' : phoneController.text.trim(),
+            'createdAt': FieldValue.serverTimestamp(),
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
       }
 
       if (!mounted) return;
@@ -765,4 +787,3 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
-

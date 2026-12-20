@@ -1,3 +1,4 @@
+
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -145,9 +146,10 @@ class _TournamentRegistrationScreenState
           'registeredAt': FieldValue.serverTimestamp(),
         });
 
+        // Only joinedCount is updated on the tournament.
+        // This matches the currently published Firestore rules.
         transaction.update(tournamentRef, {
           'joinedCount': joinedCount + 1,
-          'updatedAt': FieldValue.serverTimestamp(),
         });
 
         transaction.set(
@@ -333,7 +335,7 @@ class _TournamentRegistrationScreenState
                     style: TextStyle(fontSize: 11, color: Colors.white70),
                   ),
                 ),
-                ),
+              ),
               const SizedBox(height: 25),
               _continueButton(),
               const SizedBox(height: 15),

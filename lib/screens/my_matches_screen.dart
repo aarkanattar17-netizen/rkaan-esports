@@ -1,4 +1,3 @@
-
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -15,6 +14,7 @@ class MyMatchesScreen extends StatefulWidget {
 class _MyMatchesScreenState extends State<MyMatchesScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  Timer? _statusTimer;
 
   static const red = Color(0xFFE50914);
   static const background = Color(0xFF090909);
@@ -24,10 +24,16 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+
+    // Re-evaluate scheduled matches even if Firestore does not change.
+    _statusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   @override
   void dispose() {
+    _statusTimer?.cancel();
     _tabController.dispose();
     super.dispose();
   }
@@ -57,17 +63,9 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
             child: TabBarView(
               controller: _tabController,
               children: [
-                _emptyState(
-                  Icons.sensors,
-                  'NO LIVE MATCHES',
-                  'Your ongoing matches will appear here.',
-                ),
-                _upcomingMatches(),
-                _emptyState(
-                  Icons.emoji_events_outlined,
-                  'NO COMPLETED MATCHES',
-                  'Your match history and results will appear here.',
-                ),
+                _matchesFor('LIVE'),
+                _matchesFor('UPCOMING'),
+                _matchesFor('COMPLETED'),
               ],
             ),
           ),
@@ -76,7 +74,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     );
   }
 
-  Widget _upcomingMatches() {
+  Widget _matchesFor(String requestedStatus) {
     final user = FirebaseAuth.instance.currentUser;
 
     if (user == null) {
@@ -87,13 +85,13 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
       );
     }
 
-    final registrationsStream = FirebaseFirestore.instance
+    final stream = FirebaseFirestore.instance
         .collection('tournament_registrations')
         .where('userId', isEqualTo: user.uid)
         .snapshots();
 
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: registrationsStream,
+      stream: stream,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
           debugPrint('My Matches Firebase error: ${snapshot.error}');
@@ -115,18 +113,19 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
         if (registrations.isEmpty) {
           return _emptyState(
             Icons.event_note,
-            'NO UPCOMING REGISTRATIONS',
-            'Your saved tournament registrations will appear here.',
+            'NO $requestedStatus MATCHES',
+            requestedStatus == 'UPCOMING'
+                ? 'Your upcoming tournament registrations will appear here.'
+                : requestedStatus == 'LIVE'
+                    ? 'Your ongoing matches will appear here.'
+                    : 'Your completed matches and results will appear here.',
           );
         }
 
-        final items =
-            registrations.map((document) => document.data()).toList();
-
-        items.sort((a, b) {
-          final aDate = _dateValue(a['registeredAt']);
-          final bDate = _dateValue(b['registeredAt']);
-          return bDate.compareTo(aDate);
+        final sorted = [...registrations];
+        sorted.sort((a, b) {
+          return _dateValue(b.data()['registeredAt'])
+              .compareTo(_dateValue(a.data()['registeredAt']));
         });
 
         return RefreshIndicator(
@@ -137,16 +136,17 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
                 .collection('tournament_registrations')
                 .where('userId', isEqualTo: user.uid)
                 .get(const GetOptions(source: Source.server));
+            if (mounted) setState(() {});
           },
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.all(16),
             children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 14),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 14),
                 child: Text(
-                  'YOUR FIREBASE REGISTRATIONS',
-                  style: TextStyle(
+                  'YOUR $requestedStatus MATCHES',
+                  style: const TextStyle(
                     color: Colors.white54,
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -154,19 +154,13 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
                   ),
                 ),
               ),
-              ...items.map(_registrationCard),
-              const SizedBox(height: 20),
-              const Center(
-                child: Text(
-                  'REGISTRATION SAVED • MATCH SLOT NOT YET CONFIRMED',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white38,
-                    fontSize: 9,
-                    letterSpacing: 0.5,
-                  ),
+              ...sorted.map(
+                (registration) => _registrationWithStatus(
+                  registration,
+                  requestedStatus,
                 ),
               ),
+              const SizedBox(height: 20),
             ],
           ),
         );
@@ -174,7 +168,62 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     );
   }
 
-  Widget _registrationCard(Map<String, dynamic> registration) {
+  Widget _registrationWithStatus(
+    QueryDocumentSnapshot<Map<String, dynamic>> registrationDocument,
+    String requestedStatus,
+  ) {
+    final registration = registrationDocument.data();
+    final tournamentId = registration['tournamentId']?.toString() ?? '';
+
+    if (tournamentId.isEmpty) {
+      // Older registration records without a tournamentId are treated as
+      // upcoming so that the player's registration is not hidden.
+      if (requestedStatus != 'UPCOMING') return const SizedBox.shrink();
+      return _registrationCard(registration, 'UPCOMING');
+    }
+
+    final tournamentRef = FirebaseFirestore.instance
+        .collection('tournaments')
+        .doc(tournamentId);
+
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: tournamentRef.snapshots(),
+      builder: (context, tournamentSnapshot) {
+        final tournamentData = tournamentSnapshot.data?.data() ?? {};
+        final matchStatus = _effectiveMatchStatus(tournamentData);
+
+        if (matchStatus != requestedStatus) {
+          return const SizedBox.shrink();
+        }
+
+        return _registrationCard(registration, matchStatus);
+      },
+    );
+  }
+
+  String _effectiveMatchStatus(Map<String, dynamic> tournament) {
+    final savedStatus =
+        tournament['matchStatus']?.toString().toUpperCase().trim();
+
+    // Admin-selected LIVE or COMPLETED always takes priority.
+    if (savedStatus == 'LIVE' || savedStatus == 'COMPLETED') {
+      return savedStatus!;
+    }
+
+    // If the admin has left the match UPCOMING, move it to LIVE when its
+    // scheduled start time arrives. COMPLETED is never auto-overwritten.
+    final matchTime = _dateValue(tournament['matchTime']);
+    if (matchTime.year != 2000 && !DateTime.now().isBefore(matchTime)) {
+      return 'LIVE';
+    }
+
+    return 'UPCOMING';
+  }
+
+  Widget _registrationCard(
+    Map<String, dynamic> registration,
+    String matchStatus,
+  ) {
     final name =
         registration['tournamentName']?.toString() ?? 'Tournament';
     final mode = registration['mode']?.toString() ?? 'N/A';
@@ -182,13 +231,19 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
     final username = registration['username']?.toString() ?? 'N/A';
     final characterId =
         registration['characterId']?.toString() ?? 'N/A';
-    final status =
+    final registrationStatus =
         registration['status']?.toString() ?? 'Registered';
     final entryFee = registration['entryFee']?.toString() ?? 'N/A';
     final prizePool = registration['prizePool']?.toString() ?? 'N/A';
     final registeredAt = _formatDate(registration['registeredAt']);
     final tournamentId =
         registration['tournamentId']?.toString() ?? '';
+
+    final statusColor = matchStatus == 'LIVE'
+        ? Colors.greenAccent
+        : matchStatus == 'COMPLETED'
+            ? Colors.white70
+            : Colors.orangeAccent;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
@@ -203,11 +258,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.sports_esports,
-                color: red,
-                size: 25,
-              ),
+              const Icon(Icons.sports_esports, color: red, size: 25),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -218,20 +269,22 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
                   ),
                 ),
               ),
-              const Icon(
-                Icons.check_circle,
-                color: Colors.green,
-                size: 19,
-              ),
+              const Icon(Icons.check_circle, color: Colors.green, size: 19),
             ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'MATCH STATUS: $matchStatus',
+            style: TextStyle(
+              color: statusColor,
+              fontWeight: FontWeight.w900,
+              fontSize: 12,
+            ),
           ),
           const SizedBox(height: 12),
           Text(
             'BGMI • $mode • $mapName',
-            style: const TextStyle(
-              color: Colors.white54,
-              fontSize: 11,
-            ),
+            style: const TextStyle(color: Colors.white54, fontSize: 11),
           ),
           const SizedBox(height: 16),
           const Divider(color: Colors.white12),
@@ -240,48 +293,20 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
           const SizedBox(height: 12),
           _detailRow(Icons.tag, 'CHARACTER ID', characterId),
           const SizedBox(height: 12),
-          _detailRow(
-            Icons.calendar_month,
-            'REGISTERED ON',
-            registeredAt,
-          ),
+          _detailRow(Icons.calendar_month, 'REGISTERED ON', registeredAt),
           const SizedBox(height: 12),
-          _detailRow(Icons.verified, 'STATUS', status),
+          _detailRow(Icons.verified, 'REGISTRATION', registrationStatus),
           const SizedBox(height: 12),
-          _detailRow(
-            Icons.payments_outlined,
-            'ENTRY FEE',
-            entryFee,
-          ),
+          _detailRow(Icons.payments_outlined, 'ENTRY FEE', entryFee),
           const SizedBox(height: 12),
-          _detailRow(
-            Icons.emoji_events_outlined,
-            'PRIZE POOL',
-            prizePool,
-          ),
+          _detailRow(Icons.emoji_events_outlined, 'PRIZE POOL', prizePool),
           if (tournamentId.isNotEmpty) ...[
             const SizedBox(height: 16),
-            _TournamentDetails(tournamentId: tournamentId),
+            _TournamentDetails(
+              tournamentId: tournamentId,
+              matchStatus: matchStatus,
+            ),
           ],
-          const SizedBox(height: 16),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(11),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.04),
-              borderRadius: BorderRadius.circular(9),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: const Text(
-              'Your registration is saved. The official match slot '
-              'will be confirmed separately.',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Colors.white60,
-                fontSize: 10,
-              ),
-            ),
-          ),
         ],
       ),
     );
@@ -290,20 +315,15 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   DateTime _dateValue(dynamic value) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
-    if (value is String) {
-      return DateTime.tryParse(value) ?? DateTime(2000);
-    }
+    if (value is String) return DateTime.tryParse(value) ?? DateTime(2000);
     return DateTime(2000);
   }
 
   String _formatDate(dynamic value) {
     final date = _dateValue(value);
-
     if (date.year == 2000) return 'Not available';
-
     final day = date.day.toString().padLeft(2, '0');
     final month = date.month.toString().padLeft(2, '0');
-
     return '$day/$month/${date.year}';
   }
 
@@ -314,31 +334,21 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
         const SizedBox(width: 10),
         Text(
           label,
-          style: const TextStyle(
-            color: Colors.white54,
-            fontSize: 10,
-          ),
+          style: const TextStyle(color: Colors.white54, fontSize: 10),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
             value,
             textAlign: TextAlign.right,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
           ),
         ),
       ],
     );
-  }
+    }
 
-  Widget _emptyState(
-    IconData icon,
-    String title,
-    String description,
-  ) {
+  Widget _emptyState(IconData icon, String title, String description) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(30),
@@ -359,10 +369,7 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
             Text(
               description,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white54,
-                fontSize: 12,
-              ),
+              style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
           ],
         ),
@@ -371,39 +378,31 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
   }
 }
 
-// Tournament countdown and room details.
+// Live countdown and private room credentials for a registered player.
 class _TournamentDetails extends StatefulWidget {
   final String tournamentId;
+  final String matchStatus;
 
   const _TournamentDetails({
     required this.tournamentId,
+    required this.matchStatus,
   });
 
   @override
-  State<_TournamentDetails> createState() =>
-      _TournamentDetailsState();
+  State<_TournamentDetails> createState() => _TournamentDetailsState();
 }
 
 class _TournamentDetailsState extends State<_TournamentDetails> {
   static const red = Color(0xFFE50914);
-
   Timer? _timer;
   DateTime _now = DateTime.now();
 
   @override
   void initState() {
     super.initState();
-
-    _timer = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) {
-        if (mounted) {
-          setState(() {
-            _now = DateTime.now();
-          });
-        }
-      },
-    );
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
   }
 
   @override
@@ -415,23 +414,17 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
   DateTime _dateValue(dynamic value) {
     if (value is Timestamp) return value.toDate();
     if (value is DateTime) return value;
-    if (value is String) {
-      return DateTime.tryParse(value) ?? DateTime(2000);
-    }
+    if (value is String) return DateTime.tryParse(value) ?? DateTime(2000);
     return DateTime(2000);
   }
 
   @override
   Widget build(BuildContext context) {
     final firestore = FirebaseFirestore.instance;
-
-    final tournamentRef = firestore
-        .collection('tournaments')
-        .doc(widget.tournamentId);
-
-    final roomRef = firestore
-        .collection('tournament_rooms')
-        .doc(widget.tournamentId);
+    final tournamentRef =
+        firestore.collection('tournaments').doc(widget.tournamentId);
+    final roomRef =
+        firestore.collection('tournament_rooms').doc(widget.tournamentId);
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: tournamentRef.snapshots(),
@@ -442,43 +435,25 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
           return const SizedBox.shrink();
         }
 
-        final tournamentData =
-            tournamentSnapshot.data!.data() ?? {};
-
+        final tournamentData = tournamentSnapshot.data!.data() ?? {};
         final matchTime = _dateValue(tournamentData['matchTime']);
-
         final hasMatchTime = matchTime.year != 2000;
-
-        final difference = hasMatchTime
-            ? matchTime.difference(_now)
-            : Duration.zero;
-
-        // Corrected Duration comparison.
+        final difference =
+            hasMatchTime ? matchTime.difference(_now) : Duration.zero;
         final matchStarted =
             hasMatchTime && difference <= Duration.zero;
-
-        final withinTenMinutes = hasMatchTime &&
-            difference > Duration.zero &&
-            difference <= const Duration(minutes: 10);
 
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: roomRef.snapshots(),
           builder: (context, roomSnapshot) {
-            // An unpublished room may be denied by Firestore rules.
-            // Treat that as unpublished, not as a visible error.
             final roomData = roomSnapshot.hasError
                 ? <String, dynamic>{}
                 : roomSnapshot.data?.data() ?? {};
 
-            final roomId =
-                roomData['roomId']?.toString().trim() ?? '';
-
+            final roomId = roomData['roomId']?.toString().trim() ?? '';
             final roomPassword =
                 roomData['roomPassword']?.toString().trim() ?? '';
-
-            final roomPublished =
-                roomData['roomPublished'] == true;
-
+            final roomPublished = roomData['roomPublished'] == true;
             final showRoomDetails = roomPublished &&
                 roomId.isNotEmpty &&
                 roomPassword.isNotEmpty;
@@ -498,13 +473,19 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                if (!hasMatchTime)
+                if (widget.matchStatus == 'COMPLETED')
+                  const Text(
+                    'MATCH COMPLETED',
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 14,
+                    ),
+                  )
+                else if (!hasMatchTime)
                   const Text(
                     'Match time will be announced by the admin.',
-                    style: TextStyle(
-                      color: Colors.white54,
-                      fontSize: 11,
-                    ),
+                    style: TextStyle(color: Colors.white54, fontSize: 11),
                   )
                 else if (matchStarted)
                   const Text(
@@ -529,26 +510,20 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
                 ),
                 const SizedBox(height: 10),
                 if (showRoomDetails) ...[
-                  _roomRow(
-                    Icons.meeting_room,
-                    'ROOM ID',
-                    roomId,
-                  ),
+                  _roomRow(Icons.meeting_room, 'ROOM ID', roomId),
                   const SizedBox(height: 12),
-                  _roomRow(
-                    Icons.lock_outline,
-                    'ROOM PASSWORD',
-                    roomPassword,
-                  ),
+                  _roomRow(Icons.lock_outline, 'ROOM PASSWORD', roomPassword),
                 ] else
                   _roomMessage(
-                    !hasMatchTime
-                        ? 'Room ID & Password will appear 10 minutes before the match starts.'
-                        : matchStarted
-                            ? 'The match has started. Room details are no longer available.'
-                            : withinTenMinutes
-                                ? 'Waiting for admin to publish Room ID & Password.'
-                                : 'Room ID & Password will appear 10 minutes before the match starts.',
+                    widget.matchStatus == 'COMPLETED'
+                        ? 'This match is completed.'
+                        : !hasMatchTime
+                            ? 'Room ID & Password will appear 10 minutes before the match starts.'
+                            : matchStarted
+                                ? 'The match has started. Room details are no longer available.'
+                                : difference <= const Duration(minutes: 10)
+                                    ? 'Waiting for admin to publish Room ID & Password.'
+                                    : 'Room ID & Password will appear 10 minutes before the match starts.',
                   ),
               ],
             );
@@ -566,33 +541,19 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(
-        vertical: 14,
-        horizontal: 10,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 10),
       decoration: BoxDecoration(
         color: const Color(0xFF26080B),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: const Color(0x66E50914),
-        ),
+        border: Border.all(color: const Color(0x66E50914)),
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
         children: [
           _timeUnit(days.toString(), 'DAYS'),
-          _timeUnit(
-            hours.toString().padLeft(2, '0'),
-            'HOURS',
-          ),
-          _timeUnit(
-            minutes.toString().padLeft(2, '0'),
-            'MINUTES',
-          ),
-          _timeUnit(
-            seconds.toString().padLeft(2, '0'),
-            'SECONDS',
-          ),
+          _timeUnit(hours.toString().padLeft(2, '0'), 'HOURS'),
+          _timeUnit(minutes.toString().padLeft(2, '0'), 'MINUTES'),
+          _timeUnit(seconds.toString().padLeft(2, '0'), 'SECONDS'),
         ],
       ),
     );
@@ -629,20 +590,14 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
         const SizedBox(width: 10),
         Text(
           label,
-          style: const TextStyle(
-            color: Colors.white54,
-            fontSize: 10,
-          ),
+          style: const TextStyle(color: Colors.white54, fontSize: 10),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Text(
             value,
             textAlign: TextAlign.right,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.bold,
-            ),
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
           ),
         ),
       ],

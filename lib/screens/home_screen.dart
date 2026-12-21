@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'tournament_screen.dart';
 import 'my_matches_screen.dart';
@@ -61,6 +62,33 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  Future<void> openWhatsAppSupport() async {
+    const phoneNumber = '918788803018';
+    const message =
+        'Hello RKAAN ESPORTS Support! I need help with my account or tournament. Please assist me.';
+    final uri = Uri.parse(
+      'https://wa.me/$phoneNumber?text=${Uri.encodeComponent(message)}',
+    );
+
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open WhatsApp. Please try again.')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not open WhatsApp. Please try again.')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -91,6 +119,11 @@ class _HomeScreenState extends State<HomeScreen> {
               icon: const Icon(Icons.account_balance_wallet_outlined,
                   color: Colors.white),
             ),
+          IconButton(
+            tooltip: 'WhatsApp Support',
+            onPressed: openWhatsAppSupport,
+            icon: const Icon(Icons.chat, color: Color(0xFF25D366)),
+          ),
           IconButton(
             tooltip: 'Notifications',
             onPressed: openNotifications,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -20,14 +22,18 @@ class _HomeScreenState extends State<HomeScreen> {
   static const background = Color(0xFF090909);
 
   int selectedIndex = 0;
+  String selectedTournamentCategory = 'ALL';
 
-  final List<Widget> pages = const [
-    DashboardPage(),
-    TournamentScreen(),
-    MyMatchesScreen(),
-    WalletScreen(),
-    ProfileScreen(),
-  ];
+  List<Widget> get pages => [
+        const DashboardPage(),
+        TournamentScreen(
+          key: ValueKey(selectedTournamentCategory),
+          initialCategory: selectedTournamentCategory,
+        ),
+        const MyMatchesScreen(),
+        const WalletScreen(),
+        const ProfileScreen(),
+      ];
 
   final List<String> titles = const [
     'RKAAN ESPORTS',
@@ -39,6 +45,13 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void openTab(int index) {
     setState(() => selectedIndex = index);
+  }
+
+  void openTournamentCategory(String category) {
+    setState(() {
+      selectedTournamentCategory = category.toUpperCase();
+      selectedIndex = 1;
+    });
   }
 
   void openNotifications() {
@@ -135,14 +148,54 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-class DashboardPage extends StatelessWidget {
+class DashboardPage extends StatefulWidget {
   const DashboardPage({super.key});
+
+  @override
+  State<DashboardPage> createState() => _DashboardPageState();
+}
+
+class _DashboardPageState extends State<DashboardPage> {
 
   static const red = Color(0xFFE50914);
   static const card = Color(0xFF191919);
+  Timer? _refreshTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    super.dispose();
+  }
 
   void openTab(BuildContext context, int index) {
     context.findAncestorStateOfType<_HomeScreenState>()?.openTab(index);
+  }
+
+  void openTournamentCategory(BuildContext context, String category) {
+    context.findAncestorStateOfType<_HomeScreenState>()
+        ?.openTournamentCategory(category);
+  }
+
+  DateTime? _dateValue(dynamic value) {
+    if (value is Timestamp) return value.toDate().toLocal();
+    if (value is DateTime) return value.toLocal();
+    return null;
+  }
+
+  bool _isUpcoming(Map<String, dynamic> data) {
+    final status = _text(data['matchStatus'], 'UPCOMING').toUpperCase();
+    if (status != 'UPCOMING') return false;
+    final matchTime = _dateValue(data['matchTime']);
+    if (matchTime != null && !DateTime.now().isBefore(matchTime)) return false;
+    return true;
   }
 
   String _text(dynamic value, [String fallback = 'Not set']) {
@@ -184,10 +237,13 @@ class DashboardPage extends StatelessWidget {
         }
 
         final documents = snapshot.data?.docs ?? [];
-        final customTournaments = documents.where((document) {
+        final upcomingDocuments = documents.where((document) {
+          return _isUpcoming(document.data());
+        }).toList();
+        final customTournaments = upcomingDocuments.where((document) {
           return _text(document.data()['type'], '').toLowerCase() == 'custom';
         }).toList();
-        final tdmTournaments = documents.where((document) {
+        final tdmTournaments = upcomingDocuments.where((document) {
           return _text(document.data()['type'], '').toLowerCase() == 'tdm';
         }).toList();
 
@@ -204,7 +260,7 @@ class DashboardPage extends StatelessWidget {
                 icon: Icons.sports_esports,
                 title: 'CUSTOM TOURNAMENTS',
                 subtitle: 'Classic matches • Solo / Duo / Squad',
-                onViewAll: () => openTab(context, 1),
+                onViewAll: () => openTournamentCategory(context, 'CUSTOM'),
               ),
               const SizedBox(height: 12),
               if (customTournaments.isEmpty)
@@ -226,7 +282,7 @@ class DashboardPage extends StatelessWidget {
                 icon: Icons.gps_fixed,
                 title: 'TDM TOURNAMENTS',
                 subtitle: 'Team Deathmatch • Fast matches',
-                onViewAll: () => openTab(context, 1),
+                onViewAll: () => openTournamentCategory(context, 'TDM'),
               ),
               const SizedBox(height: 12),
               if (tdmTournaments.isEmpty)
@@ -311,7 +367,10 @@ class DashboardPage extends StatelessWidget {
             ? Icons.groups
             : (mode.toUpperCase() == 'SOLO' ? Icons.person : Icons.groups),
         alreadyJoined: alreadyJoined,
-        onRegister: () => openTab(context, 1),
+        onRegister: () => openTournamentCategory(
+          context,
+          isTdm ? 'TDM' : 'CUSTOM',
+        ),
         onMyMatches: () => openTab(context, 2),
       );
     }
@@ -388,7 +447,7 @@ class DashboardPage extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.7,
                   ),
-                ),
+                  ),
                 const SizedBox(height: 15),
                 SizedBox(
                   height: 34,
@@ -448,7 +507,7 @@ class DashboardPage extends StatelessWidget {
           child: _quickTile(
             icon: Icons.sports_esports,
             label: 'CUSTOM',
-            onTap: () => openTab(context, 1),
+            onTap: () => openTournamentCategory(context, 'CUSTOM'),
           ),
         ),
         const SizedBox(width: 9),
@@ -456,7 +515,7 @@ class DashboardPage extends StatelessWidget {
           child: _quickTile(
             icon: Icons.gps_fixed,
             label: 'TDM',
-            onTap: () => openTab(context, 1),
+            onTap: () => openTournamentCategory(context, 'TDM'),
           ),
         ),
         const SizedBox(width: 9),

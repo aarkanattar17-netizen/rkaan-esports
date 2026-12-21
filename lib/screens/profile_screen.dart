@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'login_screen.dart';
 
@@ -18,6 +19,29 @@ class ProfileScreen extends StatelessWidget {
         content: Text(message),
       ),
     );
+  }
+
+  Future<void> openWhatsAppSupport(BuildContext context) async {
+    const phoneNumber = '918788803018';
+    const message =
+        'Hello RKAAN ESPORTS Support! I need help with my account or tournament. Please assist me.';
+    final uri = Uri.parse(
+      'https://wa.me/$phoneNumber?text=${Uri.encodeComponent(message)}',
+    );
+
+    try {
+      final opened = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && context.mounted) {
+        showMessage(context, 'Could not open WhatsApp. Please try again.');
+      }
+    } catch (_) {
+      if (context.mounted) {
+        showMessage(context, 'Could not open WhatsApp. Please try again.');
+      }
+    }
   }
 
   Future<void> editProfile(
@@ -322,7 +346,7 @@ class ProfileScreen extends StatelessWidget {
           ),
         );
       },
-      );
+    );
   }
 
   Widget _profileHeader(String name, String playerId) {
@@ -536,6 +560,8 @@ class ProfileScreen extends StatelessWidget {
               }
             });
           }
+        } else if (title == 'Help & Support') {
+          openWhatsAppSupport(context);
         } else {
           showMessage(context, '$title will be available later.');
         }

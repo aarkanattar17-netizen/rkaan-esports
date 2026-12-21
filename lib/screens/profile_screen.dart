@@ -28,15 +28,6 @@ class ProfileScreen extends StatelessWidget {
     final nameController = TextEditingController(
       text: data['name'] ?? user.displayName ?? '',
     );
-    final phoneController = TextEditingController(
-      text: data['phone'] ?? '',
-    );
-    final bgmiController = TextEditingController(
-      text: data['bgmiUsername'] ?? '',
-    );
-    final bgmiIdController = TextEditingController(
-      text: data['bgmiCharacterId'] ?? '',
-    );
 
     final formKey = GlobalKey<FormState>();
 
@@ -74,46 +65,35 @@ class ProfileScreen extends StatelessWidget {
                         },
                       ),
                       const SizedBox(height: 14),
-                      _editField(
-                        phoneController,
-                        'Mobile Number',
-                        Icons.phone_android,
-                        (value) {
-                          if (value == null ||
-                              !RegExp(r'^[6-9][0-9]{9}$')
-                                  .hasMatch(value.trim())) {
-                            return 'Enter a valid 10-digit number';
-                          }
-                          return null;
-                        },
-                        keyboardType: TextInputType.phone,
-                      ),
-                      const SizedBox(height: 14),
-                      _editField(
-                        bgmiController,
-                        'BGMI Username',
-                        Icons.sports_esports,
-                        (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return 'Enter your BGMI username';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 14),
-                      _editField(
-                        bgmiIdController,
-                        'BGMI Character ID',
-                        Icons.tag,
-                        (value) {
-                          if (value == null ||
-                              !RegExp(r'^\d{5,20}$')
-                                  .hasMatch(value.trim())) {
-                            return 'Enter a valid Character ID';
-                          }
-                          return null;
-                        },
-                        keyboardType: TextInputType.number,
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF101014),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: const Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Icon(
+                              Icons.lock_outline,
+                              color: red,
+                              size: 19,
+                            ),
+                            SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                'Mobile number, BGMI username and BGMI Character ID are locked after signup and cannot be edited.',
+                                style: TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                  height: 1.4,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -149,10 +129,6 @@ class ProfileScreen extends StatelessWidget {
                               'name': newName,
                               'fullName': newName,
                               'email': user.email ?? '',
-                              'phone': phoneController.text.trim(),
-                              'bgmiUsername': bgmiController.text.trim(),
-                              'bgmiCharacterId':
-                                  bgmiIdController.text.trim(),
                               'updatedAt': FieldValue.serverTimestamp(),
                             }, SetOptions(merge: true));
 
@@ -165,7 +141,7 @@ class ProfileScreen extends StatelessWidget {
                             if (context.mounted) {
                               showMessage(
                                 context,
-                                'Profile updated successfully!',
+                                'Name updated successfully!',
                               );
                             }
                           } catch (e) {
@@ -192,7 +168,7 @@ class ProfileScreen extends StatelessWidget {
                             color: Colors.white,
                           ),
                         )
-                      : const Text('SAVE CHANGES'),
+                      : const Text('SAVE NAME'),
                 ),
               ],
             );
@@ -202,9 +178,6 @@ class ProfileScreen extends StatelessWidget {
     );
 
     nameController.dispose();
-    phoneController.dispose();
-    bgmiController.dispose();
-    bgmiIdController.dispose();
   }
 
   static Widget _editField(
@@ -349,7 +322,7 @@ class ProfileScreen extends StatelessWidget {
           ),
         );
       },
-    );
+      );
   }
 
   Widget _profileHeader(String name, String playerId) {
@@ -505,7 +478,7 @@ class ProfileScreen extends StatelessWidget {
             context,
             Icons.edit_outlined,
             'Edit Profile',
-            'Update your player information',
+            'Update your display name',
           ),
           _settingTile(
             context,

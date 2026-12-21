@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -16,7 +18,26 @@ class _TournamentScreenState extends State<TournamentScreen> {
   static const red = Color(0xFFE50914);
   static const card = Color(0xFF191919);
 
+  Timer? _statusTimer;
+
   String selectedFilter = 'ALL';
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Recheck scheduled start times so UPCOMING tournaments disappear
+    // shortly after their scheduled start, even without a Firestore update.
+    _statusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _statusTimer?.cancel();
+    super.dispose();
+  }
 
   final List<String> filters = const [
     'ALL',
@@ -64,6 +85,37 @@ class _TournamentScreenState extends State<TournamentScreen> {
     return 'OPEN';
   }
 
+  bool _isUpcomingTournament(Map<String, dynamic> data) {
+    final matchStatus = _stringValue(
+      data['matchStatus'],
+      'UPCOMING',
+    ).toUpperCase();
+
+    // Admin-selected LIVE or COMPLETED tournaments are never listed here,
+    // even for players who have already registered.
+    if (matchStatus != 'UPCOMING') return false;
+
+    // Match the automatic start-time behaviour used in My Matches:
+    // an UPCOMING match becomes effectively LIVE when its start time passes.
+    final matchTime = data['matchTime'];
+    DateTime? scheduledTime;
+
+    if (matchTime is Timestamp) {
+      scheduledTime = matchTime.toDate();
+    } else if (matchTime is DateTime) {
+      scheduledTime = matchTime;
+    } else if (matchTime is String) {
+      scheduledTime = DateTime.tryParse(matchTime);
+    }
+
+    if (scheduledTime != null &&
+        !DateTime.now().isBefore(scheduledTime)) {
+      return false;
+    }
+
+    return true;
+  }
+
   bool _matchesFilter(Map<String, dynamic> data) {
     if (selectedFilter == 'ALL') return true;
     return _stringValue(data['mode'], '').toUpperCase() ==
@@ -100,7 +152,11 @@ class _TournamentScreenState extends State<TournamentScreen> {
 
         final documents = snapshot.data?.docs ?? [];
         final tournaments = documents.where((document) {
-          return _matchesFilter(document.data());
+          final data = document.data();
+
+          // The Tournament tab shows UPCOMING tournaments only.
+          // This applies equally to new users and already-joined players.
+          return _isUpcomingTournament(data) && _matchesFilter(data);
         }).toList();
 
         return ListView(
@@ -216,7 +272,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
                     fontWeight: FontWeight.bold,
                     fontSize: 11,
                   ),
-                ),
+                  ),
               ),
             ),
           );

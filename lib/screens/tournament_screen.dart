@@ -8,7 +8,9 @@ import 'my_matches_screen.dart';
 import 'tournament_details_screen.dart';
 
 class TournamentScreen extends StatefulWidget {
-  const TournamentScreen({super.key});
+  final String initialCategory;
+
+  const TournamentScreen({super.key, this.initialCategory = 'ALL'});
 
   @override
   State<TournamentScreen> createState() => _TournamentScreenState();
@@ -18,35 +20,29 @@ class _TournamentScreenState extends State<TournamentScreen> {
   static const red = Color(0xFFE50914);
   static const card = Color(0xFF191919);
 
-  Timer? _statusTimer;
+  late String selectedFilter;
+  Timer? _refreshTimer;
 
-  String selectedFilter = 'ALL';
+  final List<String> filters = const ['ALL', 'CUSTOM', 'TDM'];
 
   @override
   void initState() {
     super.initState();
-
-    // Recheck scheduled start times so UPCOMING tournaments disappear
-    // shortly after their scheduled start, even without a Firestore update.
-    _statusTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+    selectedFilter = ['ALL', 'CUSTOM', 'TDM'].contains(
+      widget.initialCategory.toUpperCase(),
+    )
+        ? widget.initialCategory.toUpperCase()
+        : 'ALL';
+    _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (mounted) setState(() {});
     });
   }
 
   @override
   void dispose() {
-    _statusTimer?.cancel();
+    _refreshTimer?.cancel();
     super.dispose();
   }
-
-  final List<String> filters = const [
-    'ALL',
-    'SOLO',
-    'DUO',
-    'SQUAD',
-    '2v2',
-    '4v4',
-  ];
 
   String _stringValue(dynamic value, [String fallback = 'Not set']) {
     if (value == null) return fallback;
@@ -85,41 +81,30 @@ class _TournamentScreenState extends State<TournamentScreen> {
     return 'OPEN';
   }
 
+  DateTime? _dateValue(dynamic value) {
+    if (value is Timestamp) return value.toDate().toLocal();
+    if (value is DateTime) return value.toLocal();
+    return null;
+  }
+
   bool _isUpcomingTournament(Map<String, dynamic> data) {
-    final matchStatus = _stringValue(
-      data['matchStatus'],
-      'UPCOMING',
-    ).toUpperCase();
+    final savedStatus = _stringValue(data['matchStatus'], 'UPCOMING')
+        .toUpperCase();
+    if (savedStatus != 'UPCOMING') return false;
 
-    // Admin-selected LIVE or COMPLETED tournaments are never listed here,
-    // even for players who have already registered.
-    if (matchStatus != 'UPCOMING') return false;
-
-    // Match the automatic start-time behaviour used in My Matches:
-    // an UPCOMING match becomes effectively LIVE when its start time passes.
-    final matchTime = data['matchTime'];
-    DateTime? scheduledTime;
-
-    if (matchTime is Timestamp) {
-      scheduledTime = matchTime.toDate();
-    } else if (matchTime is DateTime) {
-      scheduledTime = matchTime;
-    } else if (matchTime is String) {
-      scheduledTime = DateTime.tryParse(matchTime);
-    }
-
-    if (scheduledTime != null &&
-        !DateTime.now().isBefore(scheduledTime)) {
+    final matchTime = _dateValue(data['matchTime']);
+    if (matchTime != null && !DateTime.now().isBefore(matchTime)) {
       return false;
     }
-
     return true;
   }
 
   bool _matchesFilter(Map<String, dynamic> data) {
-    if (selectedFilter == 'ALL') return true;
-    return _stringValue(data['mode'], '').toUpperCase() ==
-        selectedFilter.toUpperCase();
+    if (!_isUpcomingTournament(data)) return false;
+
+    final type = _stringValue(data['type'], 'Custom').toUpperCase();
+    if (selectedFilter == 'ALL') return type == 'CUSTOM' || type == 'TDM';
+    return type == selectedFilter;
   }
 
   @override
@@ -152,11 +137,7 @@ class _TournamentScreenState extends State<TournamentScreen> {
 
         final documents = snapshot.data?.docs ?? [];
         final tournaments = documents.where((document) {
-          final data = document.data();
-
-          // The Tournament tab shows UPCOMING tournaments only.
-          // This applies equally to new users and already-joined players.
-          return _isUpcomingTournament(data) && _matchesFilter(data);
+          return _matchesFilter(document.data());
         }).toList();
 
         return ListView(
@@ -272,13 +253,13 @@ class _TournamentScreenState extends State<TournamentScreen> {
                     fontWeight: FontWeight.bold,
                     fontSize: 11,
                   ),
-                  ),
+                ),
               ),
             ),
           );
         }).toList(),
       ),
-    );
+      );
   }
 
   Widget _tournamentCard(String tournamentId, Map<String, dynamic> data) {

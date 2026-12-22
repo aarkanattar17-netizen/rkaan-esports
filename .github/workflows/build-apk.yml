@@ -1,4 +1,3 @@
-
 name: Build RKAAN ESPORTS APK
 
 on:
@@ -12,12 +11,18 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build Signed Android APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -45,89 +50,157 @@ jobs:
           from pathlib import Path
           import re
 
-          settings = next(
-              p for p in [
-                  Path("android/settings.gradle.kts"),
-                  Path("android/settings.gradle")
-              ] if p.exists()
-          )
-
-          app = next(
-              p for p in [
-                  Path("android/app/build.gradle.kts"),
-                  Path("android/app/build.gradle")
-              ] if p.exists()
-          )
+          settings = next(p for p in [Path("android/settings.gradle.kts"), Path("android/settings.gradle")] if p.exists())
+          app = next(p for p in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")] if p.exists())
 
           settings_text = settings.read_text()
           app_text = app.read_text()
 
           if "com.google.gms.google-services" not in settings_text:
-              plugin = (
-                  '    id("com.google.gms.google-services") version "4.6.0" apply false\n'
-                  if settings.suffix == ".kts"
-                  else "    id 'com.google.gms.google-services' version '4.6.0' apply false\n"
-              )
-
-              settings_text, count = re.subn(
-                  r"plugins\s*\{",
-                  lambda m: m.group(0) + "\n" + plugin,
-                  settings_text,
-                  count=1
-              )
-
+              plugin = ('    id("com.google.gms.google-services") version "4.6.0" apply false\\n'
+                        if settings.suffix == ".kts" else
+                        "    id 'com.google.gms.google-services' version '4.6.0' apply false\\n")
+              settings_text, count = re.subn(r"plugins\\s*\\{", lambda m: m.group(0) + "\\n" + plugin, settings_text, count=1)
               if count != 1:
                   raise SystemExit("Could not configure Firebase plugin")
 
           if "com.google.gms.google-services" not in app_text:
-              plugin = (
-                  '    id("com.google.gms.google-services")\n'
-                  if app.suffix == ".kts"
-                  else "    id 'com.google.gms.google-services'\n"
-              )
-
-              app_text, count = re.subn(
-                  r"plugins\s*\{",
-                  lambda m: m.group(0) + "\n" + plugin,
-                  app_text,
-                  count=1
-              )
-
+              plugin = ('    id("com.google.gms.google-services")\\n' if app.suffix == ".kts"
+                        else "    id 'com.google.gms.google-services'\\n")
+              app_text, count = re.subn(r"plugins\\s*\\{", lambda m: m.group(0) + "\\n" + plugin, app_text, count=1)
               if count != 1:
                   raise SystemExit("Could not apply Firebase plugin")
 
           settings.write_text(settings_text)
           app.write_text(app_text)
-
           print("Firebase Gradle plugin configured.")
+          PY
+
+      - name: Restore Android release keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/rkaan-esports-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          if [ ! -s "$KEYSTORE_PATH" ]; then
+            echo "ERROR: Keystore could not be restored."
+            exit 1
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "Android release keystore restored."
+
+      - name: Configure Android release signing
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+            echo "ERROR: One or more Android signing secrets are missing."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          app = next(p for p in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")] if p.exists())
+          text = app.read_text()
+
+          if app.suffix == ".kts":
+              signing_block = '''
+              signingConfigs {
+                  create("rkaanRelease") {
+                      storeFile = file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              '''
+              release_signing = 'signingConfig = signingConfigs.getByName("rkaanRelease")'
+              assignment = re.compile(r'^\\s*signingConfig\\s*=.*$', re.M)
+          else:
+              signing_block = '''
+              signingConfigs {
+                  rkaanRelease {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              '''
+              release_signing = 'signingConfig signingConfigs.rkaanRelease'
+              assignment = re.compile(r'^\\s*signingConfig\\s+.*$', re.M)
+
+          if "rkaanRelease" not in text:
+              match = re.search(r'\\bbuildTypes\\s*\\{', text)
+              if not match:
+                  raise SystemExit("Could not find Android buildTypes block")
+              text = text[:match.start()] + signing_block + "\\n" + text[match.start():]
+
+          build_types = re.search(r'\\bbuildTypes\\s*\\{', text)
+          release_match = re.search(r'\\brelease\\s*\\{', text[build_types.end():]) if build_types else None
+          if not release_match:
+              raise SystemExit("Could not find release build type")
+          release_start = build_types.end() + release_match.end()
+
+          depth = 1
+          i = release_start
+          while i < len(text) and depth:
+              if text[i] == '{':
+                  depth += 1
+              elif text[i] == '}':
+                  depth -= 1
+              i += 1
+          if depth:
+              raise SystemExit("Could not parse release build type")
+
+          body = text[release_start:i-1]
+          if assignment.search(body):
+              body = assignment.sub("                  " + release_signing, body, count=1)
+          else:
+              body = "\\n                  " + release_signing + "\\n" + body
+
+          text = text[:release_start] + body + text[i-1:]
+          app.write_text(text)
+          print(f"Release signing configured in {app}.")
           PY
 
       - name: Get Flutter dependencies
         run: flutter pub get
 
-      - name: Build release APK with retries
+      - name: Build signed release APK with retries
         run: |
           for attempt in 1 2 3; do
             echo "Build attempt $attempt"
-
             if flutter build apk --release; then
-              exit 0
+              break
             fi
-
-            if [ "$attempt" -lt 3 ]; then
-              delay=$((attempt * 60))
-              echo "Build failed. Waiting $delay seconds before retry."
-              sleep "$delay"
+            if [ "$attempt" -eq 3 ]; then
+              echo "All build attempts failed."
+              exit 1
             fi
+            delay=$((attempt * 60))
+            echo "Build failed. Waiting $delay seconds before retry."
+            sleep "$delay"
           done
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          if [ ! -s "$APK" ]; then
+            echo "ERROR: Release APK was not generated."
+            exit 1
+          fi
+          echo "Signed APK generated successfully."
 
-          echo "All build attempts failed."
-          exit 1
-
-      - name: Upload APK
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: rkaan-esports-apk
+          name: rkaan-esports-signed-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           

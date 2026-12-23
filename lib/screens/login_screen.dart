@@ -341,7 +341,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     letterSpacing: 3,
                     fontWeight: FontWeight.bold,
                   ),
-                ),
+                  ),
                 SizedBox(width: 12),
                 Icon(Icons.circle, color: red, size: 7),
                 SizedBox(width: 12),
@@ -542,10 +542,6 @@ class _LoginScreenState extends State<LoginScreen> {
 
           const SizedBox(height: 15),
           _mainButton(),
-          const SizedBox(height: 22),
-          _orDivider(),
-          const SizedBox(height: 18),
-          _socialButtons(),
           const SizedBox(height: 20),
 
           Wrap(
@@ -700,90 +696,4 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
 
-  Widget _orDivider() {
-    return const Row(
-      children: [
-        Expanded(child: Divider(color: Colors.white30)),
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14),
-          child: Text(
-            'or',
-            style: TextStyle(color: Colors.white70),
-          ),
-        ),
-        Expanded(child: Divider(color: Colors.white30)),
-      ],
-    );
-  }
-
-  Widget _socialButtons() {
-    return Row(
-      children: [
-        Expanded(
-          child: _socialButton(
-            label: 'Google',
-            child: const Text(
-              'G',
-              style: TextStyle(
-                color: Color(0xFF4285F4),
-                fontSize: 27,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _socialButton(
-            label: 'Apple',
-            child: const Icon(
-              Icons.apple,
-              color: Colors.white,
-              size: 29,
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _socialButton(
-            label: 'Facebook',
-            child: const Text(
-              'f',
-              style: TextStyle(
-                color: Color(0xFF1877F2),
-                fontSize: 28,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _socialButton({
-    required String label,
-    required Widget child,
-  }) {
-    return SizedBox(
-      height: 55,
-      child: OutlinedButton(
-        onPressed: () {
-          showMessage(
-            '$label sign-in is not enabled yet. Please use email and password.',
-          );
-        },
-        style: OutlinedButton.styleFrom(
-          backgroundColor: const Color(0xFF151519),
-          side: const BorderSide(
-            color: Color(0xFF48484E),
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
-          ),
-        ),
-        child: child,
-      ),
-    );
-  }
 }

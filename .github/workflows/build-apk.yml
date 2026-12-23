@@ -50,29 +50,60 @@ jobs:
           from pathlib import Path
           import re
 
-          settings = next(p for p in [Path("android/settings.gradle.kts"), Path("android/settings.gradle")] if p.exists())
-          app = next(p for p in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")] if p.exists())
+          settings = next(
+              p for p in [
+                  Path("android/settings.gradle.kts"),
+                  Path("android/settings.gradle")
+              ] if p.exists()
+          )
+
+          app = next(
+              p for p in [
+                  Path("android/app/build.gradle.kts"),
+                  Path("android/app/build.gradle")
+              ] if p.exists()
+          )
 
           settings_text = settings.read_text()
           app_text = app.read_text()
 
           if "com.google.gms.google-services" not in settings_text:
-              plugin = ('    id("com.google.gms.google-services") version "4.6.0" apply false\n'
-                        if settings.suffix == ".kts" else
-                        "    id 'com.google.gms.google-services' version '4.6.0' apply false\n")
-              settings_text, count = re.subn(r"plugins\s*\{", lambda m: m.group(0) + "\n" + plugin, settings_text, count=1)
+              plugin = (
+                  '    id("com.google.gms.google-services") version "4.6.0" apply false\n'
+                  if settings.suffix == ".kts" else
+                  "    id 'com.google.gms.google-services' version '4.6.0' apply false\n"
+              )
+
+              settings_text, count = re.subn(
+                  r"plugins\s*\{",
+                  lambda m: m.group(0) + "\n" + plugin,
+                  settings_text,
+                  count=1
+              )
+
               if count != 1:
                   raise SystemExit("Could not configure Firebase plugin")
 
           if "com.google.gms.google-services" not in app_text:
-              plugin = ('    id("com.google.gms.google-services")\n' if app.suffix == ".kts"
-                        else "    id 'com.google.gms.google-services'\n")
-              app_text, count = re.subn(r"plugins\s*\{", lambda m: m.group(0) + "\n" + plugin, app_text, count=1)
+              plugin = (
+                  '    id("com.google.gms.google-services")\n'
+                  if app.suffix == ".kts" else
+                  "    id 'com.google.gms.google-services'\n"
+              )
+
+              app_text, count = re.subn(
+                  r"plugins\s*\{",
+                  lambda m: m.group(0) + "\n" + plugin,
+                  app_text,
+                  count=1
+              )
+
               if count != 1:
                   raise SystemExit("Could not apply Firebase plugin")
 
           settings.write_text(settings_text)
           app.write_text(app_text)
+
           print("Firebase Gradle plugin configured.")
           PY
 
@@ -84,12 +115,16 @@ jobs:
             echo "ERROR: ANDROID_KEYSTORE_BASE64 secret is missing."
             exit 1
           fi
+
           KEYSTORE_PATH="$RUNNER_TEMP/rkaan-esports-release.jks"
+
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+
           if [ ! -s "$KEYSTORE_PATH" ]; then
             echo "ERROR: Keystore could not be restored."
             exit 1
           fi
+
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "Android release keystore restored."
 
@@ -108,7 +143,13 @@ jobs:
           from pathlib import Path
           import re
 
-          app = next(p for p in [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")] if p.exists())
+          app = next(
+              p for p in [
+                  Path("android/app/build.gradle.kts"),
+                  Path("android/app/build.gradle")
+              ] if p.exists()
+          )
+
           text = app.read_text()
 
           if app.suffix == ".kts":
@@ -122,8 +163,10 @@ jobs:
                   }
               }
               '''
+
               release_signing = 'signingConfig = signingConfigs.getByName("rkaanRelease")'
               assignment = re.compile(r'^\s*signingConfig\s*=.*$', re.M)
+
           else:
               signing_block = '''
               signingConfigs {
@@ -135,45 +178,97 @@ jobs:
                   }
               }
               '''
+
               release_signing = 'signingConfig signingConfigs.rkaanRelease'
               assignment = re.compile(r'^\s*signingConfig\s+.*$', re.M)
 
           if "rkaanRelease" not in text:
               match = re.search(r'\bbuildTypes\s*\{', text)
+
               if not match:
                   raise SystemExit("Could not find Android buildTypes block")
+
               text = text[:match.start()] + signing_block + "\n" + text[match.start():]
 
           build_types = re.search(r'\bbuildTypes\s*\{', text)
-          release_match = re.search(r'\brelease\s*\{', text[build_types.end():]) if build_types else None
+
+          release_match = re.search(
+              r'\brelease\s*\{',
+              text[build_types.end():]
+          ) if build_types else None
+
           if not release_match:
               raise SystemExit("Could not find release build type")
+
           release_start = build_types.end() + release_match.end()
 
           depth = 1
           i = release_start
+
           while i < len(text) and depth:
               if text[i] == '{':
                   depth += 1
               elif text[i] == '}':
                   depth -= 1
               i += 1
+
           if depth:
               raise SystemExit("Could not parse release build type")
 
           body = text[release_start:i-1]
+
           if assignment.search(body):
-              body = assignment.sub("                  " + release_signing, body, count=1)
+              body = assignment.sub(
+                  "                  " + release_signing,
+                  body,
+                  count=1
+              )
           else:
               body = "\n                  " + release_signing + "\n" + body
 
           text = text[:release_start] + body + text[i-1:]
+
           app.write_text(text)
+
           print(f"Release signing configured in {app}.")
           PY
 
       - name: Get Flutter dependencies
         run: flutter pub get
+
+      - name: Generate RKAAN launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Set Android app display name
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          text = path.read_text()
+
+          match = re.search(r'<application\b[^>]*>', text)
+
+          if not match:
+              raise SystemExit("Android application tag not found")
+
+          tag = match.group(0)
+
+          if re.search(r'android:label="[^"]*"', tag):
+              tag = re.sub(
+                  r'android:label="[^"]*"',
+                  'android:label="Rkaan eSports"',
+                  tag
+              )
+          else:
+              tag = tag[:-1] + ' android:label="Rkaan eSports">'
+
+          text = text[:match.start()] + tag + text[match.end():]
+          path.write_text(text)
+
+          print("App display name set to Rkaan eSports")
+          PY
 
       - name: Build signed release APK with retries
         env:
@@ -184,22 +279,28 @@ jobs:
         run: |
           for attempt in 1 2 3; do
             echo "Build attempt $attempt"
+
             if flutter build apk --release; then
               break
             fi
+
             if [ "$attempt" -eq 3 ]; then
               echo "All build attempts failed."
               exit 1
             fi
+
             delay=$((attempt * 60))
             echo "Build failed. Waiting $delay seconds before retry."
             sleep "$delay"
           done
+
           APK="build/app/outputs/flutter-apk/app-release.apk"
+
           if [ ! -s "$APK" ]; then
             echo "ERROR: Release APK was not generated."
             exit 1
           fi
+
           echo "Signed APK generated successfully."
 
       - name: Upload signed APK

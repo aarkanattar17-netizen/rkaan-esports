@@ -306,6 +306,10 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
               tournamentId: tournamentId,
               matchStatus: matchStatus,
             ),
+            if (matchStatus == 'COMPLETED') ...[
+              const SizedBox(height: 18),
+              _TournamentResults(tournamentId: tournamentId),
+            ],
           ],
         ],
       ),
@@ -372,6 +376,218 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
               style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+// Live leaderboard for players registered in this tournament.
+class _TournamentResults extends StatelessWidget {
+  final String tournamentId;
+
+  const _TournamentResults({required this.tournamentId});
+
+  static const red = Color(0xFFE50914);
+  static const card = Color(0xFF191919);
+
+  @override
+  Widget build(BuildContext context) {
+    final resultsStream = FirebaseFirestore.instance
+        .collection('tournaments')
+        .doc(tournamentId)
+        .collection('results')
+        .orderBy('kills', descending: true)
+        .snapshots();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Divider(color: Colors.white12),
+        const SizedBox(height: 12),
+        const Row(
+          children: [
+            Icon(Icons.leaderboard, color: red, size: 19),
+            SizedBox(width: 9),
+            Text(
+              'MATCH RESULTS',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: resultsStream,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              debugPrint('Tournament results error: ${snapshot.error}');
+              return _message(
+                'Could not load results. Please check Firestore permissions.',
+              );
+            }
+
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(
+                  child: CircularProgressIndicator(color: red),
+                ),
+              );
+            }
+
+            final results = snapshot.data?.docs ?? [];
+            if (results.isEmpty) {
+              return _message('Results have not been published by the admin yet.');
+            }
+
+            return Container(
+              decoration: BoxDecoration(
+                color: card,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white10),
+              ),
+              child: Column(
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 34,
+                          child: Text(
+                            '#',
+                            style: TextStyle(
+                              color: Colors.white54,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            'BGMI USERNAME',
+                            style: TextStyle(
+                              color: Colors.white54,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'KILLS',
+                          style: TextStyle(
+                            color: Colors.white54,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1, color: Colors.white12),
+                  ...List.generate(results.length, (index) {
+                    final data = results[index].data();
+                    final username =
+                        data['bgmiUsername']?.toString().trim() ?? '';
+                    final kills = (data['kills'] as num?)?.toInt() ?? 0;
+                    final characterId =
+                        data['characterId']?.toString().trim() ?? '';
+
+                    return Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 12,
+                          ),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 34,
+                                child: Text(
+                                  '${index + 1}',
+                                  style: TextStyle(
+                                    color: index == 0
+                                        ? Colors.amber
+                                        : Colors.white70,
+                                    fontWeight: FontWeight.w900,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      username.isEmpty
+                                          ? 'Player'
+                                          : username,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    if (characterId.isNotEmpty) ...[
+                                      const SizedBox(height: 3),
+                                      Text(
+                                        'ID: $characterId',
+                                        style: const TextStyle(
+                                          color: Colors.white38,
+                                          fontSize: 9,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                '$kills',
+                                style: const TextStyle(
+                                  color: Colors.greenAccent,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (index != results.length - 1)
+                          const Divider(height: 1, color: Colors.white10),
+                      ],
+                    );
+                  }),
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _message(String text) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: card,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          color: Colors.white54,
+          fontSize: 11,
+          height: 1.5,
         ),
       ),
     );

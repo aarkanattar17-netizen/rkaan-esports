@@ -379,6 +379,10 @@ class _TournamentScreenState extends State<TournamentScreen> {
               fontWeight: FontWeight.bold,
             ),
           ),
+          if (alreadyJoined) ...[
+            const SizedBox(height: 14),
+            _tournamentResults(tournamentId),
+          ],
           if (maximum > 0) ...[
             const SizedBox(height: 10),
             ClipRRect(
@@ -475,6 +479,108 @@ class _TournamentScreenState extends State<TournamentScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _tournamentResults(String tournamentId) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('tournaments')
+          .doc(tournamentId)
+          .collection('results')
+          .orderBy('kills', descending: true)
+          .snapshots(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const SizedBox.shrink();
+        }
+        final results = snapshot.data?.docs ?? [];
+        if (results.isEmpty) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF101010),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: Colors.white10),
+            ),
+            child: const Text(
+              'TOURNAMENT RESULTS\nResults have not been published yet.',
+              style: TextStyle(
+                color: Colors.white54,
+                fontSize: 10,
+                height: 1.6,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          );
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF101010),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'TOURNAMENT RESULTS',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.7,
+                ),
+              ),
+              const SizedBox(height: 10),
+              ...List.generate(results.length, (index) {
+                final result = results[index].data();
+                final username =
+                    _stringValue(result['bgmiUsername'], 'Player');
+                final kills = (result['kills'] as num?)?.toInt() ?? 0;
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 25,
+                        child: Text(
+                          '${index + 1}.',
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          username,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '$kills KILLS',
+                        style: const TextStyle(
+                          color: Colors.greenAccent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+            ],
+          ),
+        );
+      },
     );
   }
 

@@ -473,14 +473,34 @@ async function checkOrder(req: Request) {
     return response({ success: true, status: "COMPLETED", credited: true });
   }
 
-  const result = await payqStatus(orderId);
-  const txn = result?.result;
+  // Verify directly with PayQ as a fallback when the webhook is delayed or
+  // not delivered. Never trust the browser return page or client-supplied amount.
+  const verified = await payqStatus(orderId);
+  const txn = verified?.result;
+  const verifiedStatus = String(txn?.status ?? "").toUpperCase();
+  const verifiedTxnStatus = String(txn?.txnStatus ?? "").toUpperCase();
+  const verifiedAmountPaise = moneyToPaise(txn?.amount);
+
+  if (
+    verifiedStatus === "SUCCESS" &&
+    verifiedTxnStatus === "COMPLETED" &&
+    verifiedAmountPaise === Number(order.fields.amountPaise)
+  ) {
+    const utr = txn?.utr ? String(txn.utr) : null;
+    await commitWalletCredit(orderId, order.fields, utr);
+    return response({
+      success: true,
+      status: "COMPLETED",
+      credited: true,
+      message: "Payment verified and wallet credited.",
+    });
+  }
 
   return response({
     success: true,
-    status: String(txn?.txnStatus ?? result?.status ?? "PENDING"),
+    status: verifiedTxnStatus || verifiedStatus || "PENDING",
     credited: false,
-    message: "Wallet credit is processed only after verified webhook confirmation.",
+    message: "PayQ has not yet returned a verified completed payment for this order.",
   });
 }
 

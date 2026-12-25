@@ -1,17 +1,15 @@
-
-import { createClient } from "npm:@supabase/supabase-js@2";
 import { initializeApp, cert, getApps } from "npm:firebase-admin/app";
 import { getAuth } from "npm:firebase-admin/auth";
-import { getFirestore, FieldValue } from "npm:firebase-admin/firestore";
 
 const PAYQ_CREATE_URL = "https://payq.cc/api/create-order";
 const PAYQ_STATUS_URL = "https://payq.cc/api/check-order-status";
 const PROJECT_ID = "rkaan-esports";
+const DATABASE_ID = "(default)";
 
-const PAYQ_TOKEN = Deno.env.get("PAYQ_API_TOKEN")!;
-const WEBHOOK_SECRET = Deno.env.get("PAYQ_WEBHOOK_SECRET")!;
-const SERVICE_ACCOUNT_RAW = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON")!;
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const PAYQ_TOKEN = Deno.env.get("PAYQ_API_TOKEN") ?? "";
+const WEBHOOK_SECRET = Deno.env.get("PAYQ_WEBHOOK_SECRET") ?? "";
+const SERVICE_ACCOUNT_RAW = Deno.env.get("FIREBASE_SERVICE_ACCOUNT_JSON") ?? "";
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 
 if (!PAYQ_TOKEN || !WEBHOOK_SECRET || !SERVICE_ACCOUNT_RAW || !SUPABASE_URL) {
   throw new Error("Required backend secrets are missing.");
@@ -28,17 +26,19 @@ if (getApps().length === 0) {
     credential: cert({
       projectId: serviceAccount.project_id,
       clientEmail: serviceAccount.client_email,
-      privateKey: serviceAccount.private_key.replace(/\\n/g, "\n"),
+      privateKey: String(serviceAccount.private_key).replace(/\\n/g, "\n"),
     }),
   });
 }
 
 const auth = getAuth();
-const db = getFirestore();
+
+const FIRESTORE_ROOT =
+  `https://firestore.googleapis.com/v1/projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents`;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type",
+  "Access-Control-Allow-Headers": "authorization, content-type, apikey",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
 
@@ -49,10 +49,250 @@ function response(data: unknown, status = 200) {
   });
 }
 
+function encodeBase64Url(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+function stringToBase64Url(value: string): string {
+  return encodeBase64Url(new TextEncoder().encode(value));
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const clean = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s/g, "");
+  const binary = atob(clean);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+let cachedAccessToken = "";
+let cachedAccessTokenExpiry = 0;
+
+async function getGoogleAccessToken(): Promise<string> {
+  if (cachedAccessToken && Date.now() < cachedAccessTokenExpiry - 60_000) {
+    return cachedAccessToken;
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = stringToBase64Url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = stringToBase64Url(JSON.stringify({
+    iss: serviceAccount.client_email,
+    scope: "https://www.googleapis.com/auth/datastore",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+  const unsigned = `${header}.${claim}`;
+
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToArrayBuffer(String(serviceAccount.private_key).replace(/\\n/g, "\n")),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    privateKey,
+    new TextEncoder().encode(unsigned),
+  );
+
+  const assertion = `${unsigned}.${encodeBase64Url(new Uint8Array(signature))}`;
+
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+
+  const tokenBody = await tokenResponse.json();
+
+  if (!tokenResponse.ok || !tokenBody.access_token) {
+    console.error("Google OAuth token exchange failed:", tokenBody);
+    throw new Error("Could not authenticate with Google Firestore.");
+  }
+
+  cachedAccessToken = String(tokenBody.access_token);
+  cachedAccessTokenExpiry =
+    Date.now() + Number(tokenBody.expires_in ?? 3600) * 1000;
+
+  return cachedAccessToken;
+}
+
+type FireValue =
+  | { stringValue: string }
+  | { booleanValue: boolean }
+  | { integerValue: string }
+  | { doubleValue: number }
+  | { timestampValue: string }
+  | { nullValue: null }
+  | { mapValue: { fields: Record<string, FireValue> } };
+
+function toFirestoreValue(value: unknown): FireValue {
+  if (value === null || value === undefined) return { nullValue: null };
+  if (typeof value === "string") return { stringValue: value };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number") {
+    return Number.isInteger(value)
+      ? { integerValue: String(value) }
+      : { doubleValue: value };
+  }
+  if (value instanceof Date) return { timestampValue: value.toISOString() };
+  if (Array.isArray(value)) {
+    return {
+      mapValue: {
+        fields: Object.fromEntries(
+          value.map((item, index) => [String(index), toFirestoreValue(item)]),
+        ),
+      },
+    };
+  }
+  if (typeof value === "object") {
+    return {
+      mapValue: {
+        fields: Object.fromEntries(
+          Object.entries(value as Record<string, unknown>)
+            .map(([key, item]) => [key, toFirestoreValue(item)]),
+        ),
+      },
+    };
+  }
+  return { stringValue: String(value) };
+}
+
+function fromFirestoreValue(value: any): any {
+  if (!value || typeof value !== "object") return null;
+  if ("stringValue" in value) return value.stringValue;
+  if ("booleanValue" in value) return value.booleanValue;
+  if ("integerValue" in value) return Number(value.integerValue);
+  if ("doubleValue" in value) return Number(value.doubleValue);
+  if ("timestampValue" in value) return value.timestampValue;
+  if ("nullValue" in value) return null;
+  if ("mapValue" in value) {
+    const fields = value.mapValue?.fields ?? {};
+    return Object.fromEntries(
+      Object.entries(fields).map(([key, item]) => [
+        key,
+        fromFirestoreValue(item),
+      ]),
+    );
+  }
+  return null;
+}
+
+function decodeDocument(document: any): Record<string, any> {
+  const fields = document?.fields ?? {};
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [
+      key,
+      fromFirestoreValue(value),
+    ]),
+  );
+}
+
+function documentName(collection: string, id: string): string {
+  return `${FIRESTORE_ROOT}/${collection}/${encodeURIComponent(id)}`;
+}
+
+async function firestoreRequest(
+  path: string,
+  init: RequestInit = {},
+): Promise<any> {
+  const token = await getGoogleAccessToken();
+  const result = await fetch(`${FIRESTORE_ROOT}${path}`, {
+    ...init,
+    headers: {
+      "Authorization": `Bearer ${token}`,
+      "Content-Type": "application/json",
+      ...(init.headers ?? {}),
+    },
+  });
+
+  const text = await result.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { message: text };
+  }
+
+  if (!result.ok) {
+    console.error("Firestore REST request failed:", result.status, data);
+    throw new Error(`Firestore request failed (${result.status}).`);
+  }
+
+  return data;
+}
+
+async function getDocument(collection: string, id: string) {
+  const name = documentName(collection, id);
+  const token = await getGoogleAccessToken();
+  const result = await fetch(name, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (result.status === 404) return null;
+
+  const text = await result.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error("Invalid response from Firestore.");
+  }
+
+  if (!result.ok) {
+    console.error("Firestore read failed:", result.status, data);
+    throw new Error(`Firestore read failed (${result.status}).`);
+  }
+
+  return { name: data.name, fields: decodeDocument(data) };
+}
+
+async function writeDocument(
+  collection: string,
+  id: string,
+  fields: Record<string, unknown>,
+  createOnly = false,
+) {
+  const name = documentName(collection, id);
+  const firestoreFields = Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [
+      key,
+      toFirestoreValue(value),
+    ]),
+  );
+
+  const body: any = {
+    writes: [{
+      update: { name, fields: firestoreFields },
+      updateMask: { fieldPaths: Object.keys(fields) },
+    }],
+  };
+
+  if (createOnly) body.writes[0].currentDocument = { exists: false };
+
+  await firestoreRequest(":commit", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
 function moneyToPaise(value: unknown): number {
   const n = Number(value);
-  if (!Number.isFinite(n) || n < 1 || n > 100000) {
-    throw new Error("Invalid amount. Minimum is ₹1.");
+  if (!Number.isFinite(n) || n < 15 || n > 100000) {
+    throw new Error("Invalid amount. Minimum is ₹15.");
   }
   return Math.round(n * 100);
 }
@@ -112,14 +352,16 @@ async function verifyPayqHash(
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
 
-  return constantTimeEqual(calculated.toLowerCase(), receivedHash.toLowerCase());
+  return constantTimeEqual(
+    calculated.toLowerCase(),
+    receivedHash.toLowerCase(),
+  );
 }
 
 async function firebaseUser(req: Request) {
   const header = req.headers.get("Authorization") ?? "";
   const match = header.match(/^Bearer\s+(.+)$/i);
   if (!match) throw new Error("Firebase login required.");
-
   return await auth.verifyIdToken(match[1], true);
 }
 
@@ -142,30 +384,24 @@ async function payqStatus(orderId: string) {
 async function createOrder(req: Request) {
   const user = await firebaseUser(req);
   const body = await req.json();
-
   const amountPaise = moneyToPaise(body.amount);
   const amount = (amountPaise / 100).toFixed(2);
 
-  const userRef = db.collection("users").doc(user.uid);
-  const userSnapshot = await userRef.get();
-
-  if (!userSnapshot.exists) {
+  const userSnapshot = await getDocument("users", user.uid);
+  if (!userSnapshot) {
     return response({ error: "Player profile not found." }, 404);
   }
 
-  const player = userSnapshot.data()!;
-  const mobile = normalisePhone(player.phone);
-
+  const mobile = normalisePhone(userSnapshot.fields.phone);
   const random = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const orderId = `RKAAN_${Date.now()}_${random}`;
 
+  // Dashboard shows the deployed function URL path as /super-function.
   const functionUrl = `${SUPABASE_URL}/functions/v1/super-function`;
   const redirectUrl =
     `${functionUrl}?action=return&order_id=${encodeURIComponent(orderId)}`;
 
-  const orderRef = db.collection("payq_orders").doc(orderId);
-
-  await orderRef.create({
+  const orderFields = {
     userId: user.uid,
     orderId,
     amount,
@@ -173,8 +409,10 @@ async function createOrder(req: Request) {
     customerMobile: mobile,
     status: "PENDING",
     credited: false,
-    createdAt: FieldValue.serverTimestamp(),
-  });
+    createdAt: new Date(),
+  };
+
+  await writeDocument("payq_orders", orderId, orderFields, true);
 
   const form = new URLSearchParams({
     customer_mobile: mobile,
@@ -196,14 +434,14 @@ async function createOrder(req: Request) {
 
   if (!payqResponse.ok || result.status !== true ||
     !result.result?.payment_url) {
-    await orderRef.update({
+    await writeDocument("payq_orders", orderId, {
       status: "CREATE_FAILED",
       failureMessage: String(result.message ?? "PayQ order creation failed"),
     });
     return response({ error: "Could not create payment order." }, 502);
   }
 
-  await orderRef.update({
+  await writeDocument("payq_orders", orderId, {
     payqOrderId: String(result.result.orderId ?? orderId),
     paymentUrl: result.result.payment_url,
   });
@@ -225,17 +463,13 @@ async function checkOrder(req: Request) {
     return response({ error: "Invalid order ID." }, 400);
   }
 
-  const orderRef = db.collection("payq_orders").doc(orderId);
-  const order = await orderRef.get();
-
-  if (!order.exists || order.data()?.userId !== user.uid) {
+  const order = await getDocument("payq_orders", orderId);
+  if (!order || order.fields.userId !== user.uid) {
     return response({ error: "Order not found." }, 404);
   }
 
-  const data = order.data()!;
-
-  if (data.credited === true) {
-    return response({ success: true, status: "COMPLETED" });
+  if (order.fields.credited === true) {
+    return response({ success: true, status: "COMPLETED", credited: true });
   }
 
   const result = await payqStatus(orderId);
@@ -249,12 +483,172 @@ async function checkOrder(req: Request) {
   });
 }
 
+async function beginFirestoreTransaction(): Promise<string> {
+  const result = await firestoreRequest(":beginTransaction", {
+    method: "POST",
+    body: JSON.stringify({ options: { readWrite: {} } }),
+  });
+  if (!result.transaction) throw new Error("Could not begin wallet transaction.");
+  return result.transaction;
+}
+
+async function batchGetDocuments(
+  names: string[],
+  transaction: string,
+): Promise<Map<string, any>> {
+  const token = await getGoogleAccessToken();
+  const result = await fetch(`${FIRESTORE_ROOT}:batchGet`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ documents: names, transaction }),
+  });
+
+  const text = await result.text();
+  if (!result.ok) {
+    console.error("Firestore batchGet failed:", result.status, text);
+    throw new Error(`Firestore transaction read failed (${result.status}).`);
+  }
+
+  const map = new Map<string, any>();
+  for (const line of text.split("\n").filter((item) => item.trim())) {
+    const item = JSON.parse(line);
+    if (item.found) map.set(item.found.name, item.found);
+    if (item.missing) map.set(item.missing, null);
+  }
+  return map;
+}
+
+async function commitWalletCredit(
+  orderId: string,
+  order: Record<string, any>,
+  utr: string | null,
+) {
+  const transactionId = `PAYQ_${orderId}`;
+  const orderName = documentName("payq_orders", orderId);
+  const userName = documentName("users", String(order.userId));
+  const transactionName = documentName("wallet_transactions", transactionId);
+
+  const transaction = await beginFirestoreTransaction();
+
+  try {
+    const documents = await batchGetDocuments(
+      [orderName, userName, transactionName],
+      transaction,
+    );
+
+    const freshOrder = documents.get(orderName);
+    const freshUser = documents.get(userName);
+    const existingPayment = documents.get(transactionName);
+
+    if (!freshOrder || !freshUser) {
+      throw new Error("Order or player account not found.");
+    }
+
+    const freshOrderFields = decodeDocument(freshOrder);
+    if (freshOrderFields.credited === true || existingPayment) {
+      await firestoreRequest(":rollback", {
+        method: "POST",
+        body: JSON.stringify({ transaction }),
+      });
+      return;
+    }
+
+    const userData = decodeDocument(freshUser);
+    const before = Number(userData.walletBalance ?? 0);
+    const amount = Number(order.amountPaise) / 100;
+    const after = before + amount;
+    const now = new Date().toISOString();
+
+    const writes = [
+      {
+        update: {
+          name: userName,
+          fields: {
+            walletBalance: toFirestoreValue(after),
+            walletUpdatedAt: toFirestoreValue(now),
+            lastWalletTransactionId: toFirestoreValue(transactionId),
+          },
+        },
+        updateMask: {
+          fieldPaths: [
+            "walletBalance",
+            "walletUpdatedAt",
+            "lastWalletTransactionId",
+          ],
+        },
+      },
+      {
+        update: {
+          name: transactionName,
+          fields: {
+            userId: toFirestoreValue(order.userId),
+            amount: toFirestoreValue(amount),
+            type: toFirestoreValue("CREDIT"),
+            reason: toFirestoreValue("PayQ wallet top-up"),
+            balanceBefore: toFirestoreValue(before),
+            balanceAfter: toFirestoreValue(after),
+            adminUid: toFirestoreValue("PAYQ_SYSTEM"),
+            createdAt: toFirestoreValue(now),
+            paymentProvider: toFirestoreValue("PAYQ"),
+            orderId: toFirestoreValue(orderId),
+            utr: toFirestoreValue(utr),
+          },
+        },
+        currentDocument: { exists: false },
+      },
+      {
+        update: {
+          name: orderName,
+          fields: {
+            status: toFirestoreValue("COMPLETED"),
+            credited: toFirestoreValue(true),
+            utr: toFirestoreValue(utr),
+            completedAt: toFirestoreValue(now),
+          },
+        },
+        updateMask: {
+          fieldPaths: ["status", "credited", "utr", "completedAt"],
+        },
+      },
+    ];
+
+    const token = await getGoogleAccessToken();
+    const commitResponse = await fetch(`${FIRESTORE_ROOT}:commit`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ transaction, writes }),
+    });
+
+    const commitText = await commitResponse.text();
+    if (!commitResponse.ok) {
+      console.error("Firestore wallet commit failed:", commitResponse.status, commitText);
+      throw new Error("Could not complete wallet credit transaction.");
+    }
+  } catch (error) {
+    try {
+      await firestoreRequest(":rollback", {
+        method: "POST",
+        body: JSON.stringify({ transaction }),
+      });
+    } catch (_) {
+      // The transaction may already have expired or committed.
+    }
+    throw error;
+  }
+}
+
 async function handleWebhook(req: Request) {
   const raw = await req.text();
   const params = new URLSearchParams(raw);
   const entries = Array.from(params.entries());
-
   const receivedHash = params.get("hash") ?? "";
+
   if (!receivedHash || !(await verifyPayqHash(entries, receivedHash))) {
     return response({ status: "invalid_signature" }, 401);
   }
@@ -265,20 +659,14 @@ async function handleWebhook(req: Request) {
   if (!/^RKAAN_[A-Za-z0-9_]+$/.test(orderId)) {
     return response({ status: "invalid_order" }, 400);
   }
-
   if (webhookStatus !== "SUCCESS") {
     return response({ status: "ignored" });
   }
 
-  const orderRef = db.collection("payq_orders").doc(orderId);
-  const orderSnapshot = await orderRef.get();
+  const orderSnapshot = await getDocument("payq_orders", orderId);
+  if (!orderSnapshot) return response({ status: "unknown_order" }, 404);
 
-  if (!orderSnapshot.exists) {
-    return response({ status: "unknown_order" }, 404);
-  }
-
-  const order = orderSnapshot.data()!;
-
+  const order = orderSnapshot.fields;
   if (order.credited === true) {
     return response({ status: "success", duplicate: true });
   }
@@ -287,77 +675,29 @@ async function handleWebhook(req: Request) {
   const webhookMobile = normalisePhone(params.get("customer_mobile"));
 
   if (
-    webhookAmount !== order.amountPaise ||
+    webhookAmount !== Number(order.amountPaise) ||
     webhookMobile !== order.customerMobile
   ) {
-    await orderRef.update({
+    await writeDocument("payq_orders", orderId, {
       status: "MISMATCH",
-      mismatchAt: FieldValue.serverTimestamp(),
+      mismatchAt: new Date(),
     });
     return response({ status: "payment_mismatch" }, 400);
   }
 
-  // Independently ask PayQ to confirm the order.
   const verified = await payqStatus(orderId);
   const txn = verified?.result;
 
   if (
     String(txn?.txnStatus ?? "").toUpperCase() !== "COMPLETED" ||
     String(txn?.status ?? "").toUpperCase() !== "SUCCESS" ||
-    moneyToPaise(txn?.amount) !== order.amountPaise
+    moneyToPaise(txn?.amount) !== Number(order.amountPaise)
   ) {
     return response({ status: "payment_not_confirmed" }, 409);
   }
 
-  const userRef = db.collection("users").doc(order.userId);
-  const transactionRef = db.collection("wallet_transactions").doc(
-    `PAYQ_${orderId}`,
-  );
-
-  await db.runTransaction(async (transaction) => {
-    const freshOrder = await transaction.get(orderRef);
-    const freshUser = await transaction.get(userRef);
-    const existingPayment = await transaction.get(transactionRef);
-
-    if (!freshOrder.exists || !freshUser.exists) {
-      throw new Error("Order or player account not found.");
-    }
-
-    if (freshOrder.data()?.credited === true || existingPayment.exists) {
-      return;
-    }
-
-    const userData = freshUser.data()!;
-    const before = Number(userData.walletBalance ?? 0);
-    const after = before + order.amountPaise / 100;
-
-    transaction.update(userRef, {
-      walletBalance: after,
-      walletUpdatedAt: FieldValue.serverTimestamp(),
-      lastWalletTransactionId: transactionRef.id,
-    });
-
-    transaction.create(transactionRef, {
-      userId: order.userId,
-      amount: order.amountPaise / 100,
-      type: "CREDIT",
-      reason: "PayQ wallet top-up",
-      balanceBefore: before,
-      balanceAfter: after,
-      adminUid: "PAYQ_SYSTEM",
-      createdAt: FieldValue.serverTimestamp(),
-      paymentProvider: "PAYQ",
-      orderId,
-      utr: params.get("utr") ?? txn?.utr ?? null,
-    });
-
-    transaction.update(orderRef, {
-      status: "COMPLETED",
-      credited: true,
-      utr: params.get("utr") ?? txn?.utr ?? null,
-      completedAt: FieldValue.serverTimestamp(),
-    });
-  });
+  const utr = params.get("utr") ?? txn?.utr ?? null;
+  await commitWalletCredit(orderId, order, utr);
 
   return response({ status: "success" });
 }
@@ -394,6 +734,10 @@ Deno.serve(async (req) => {
     return response({ error: "Unknown action." }, 404);
   } catch (error) {
     console.error("PayQ function error:", error);
-    return response({ error: "Request could not be completed." }, 400);
+    return response({
+      error: error instanceof Error
+        ? error.message
+        : "Request could not be completed.",
+    }, 400);
   }
 });

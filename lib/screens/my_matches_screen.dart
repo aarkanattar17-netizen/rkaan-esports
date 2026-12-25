@@ -383,6 +383,94 @@ class _MyMatchesScreenState extends State<MyMatchesScreen>
 }
 
 
+
+// Displays the admin-selected match survival winner independently of kills.
+class _SurvivalWinner extends StatelessWidget {
+  final String tournamentId;
+
+  const _SurvivalWinner({required this.tournamentId});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: FirebaseFirestore.instance
+          .collection('tournaments')
+          .doc(tournamentId)
+          .snapshots(),
+      builder: (context, snapshot) {
+        final data = snapshot.data?.data() ?? {};
+        final winnerId = data['survivalWinnerUserId']?.toString() ?? '';
+        if (winnerId.isEmpty) return const SizedBox.shrink();
+
+        final username =
+            data['survivalWinnerUsername']?.toString().trim() ?? '';
+        final characterId =
+            data['survivalWinnerCharacterId']?.toString().trim() ?? '';
+
+        return Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: const Color(0xFF2B2108),
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: Colors.amber.withOpacity(0.55)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.emoji_events, color: Colors.amber, size: 30),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'SURVIVAL WINNER • 1ST PLACE',
+                      style: TextStyle(
+                        color: Colors.amber,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.6,
+                      ),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      username.isEmpty ? 'Winner' : username,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    if (characterId.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        'ID: $characterId',
+                        style: const TextStyle(
+                          color: Colors.white54,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const Text(
+                '#1',
+                style: TextStyle(
+                  color: Colors.amber,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w900,
+                ),
+              ),
+            ],
+          ),
+          );
+      },
+    );
+  }
+}
+
 // Live leaderboard for players registered in this tournament.
 class _TournamentResults extends StatelessWidget {
   final String tournamentId;
@@ -404,6 +492,7 @@ class _TournamentResults extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        _SurvivalWinner(tournamentId: tournamentId),
         const Divider(color: Colors.white12),
         const SizedBox(height: 12),
         const Row(

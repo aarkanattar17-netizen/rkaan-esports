@@ -534,11 +534,39 @@ async function batchGetDocuments(
   }
 
   const map = new Map<string, any>();
-  for (const line of text.split("\n").filter((item) => item.trim())) {
-    const item = JSON.parse(line);
-    if (item.found) map.set(item.found.name, item.found);
-    if (item.missing) map.set(item.missing, null);
+
+  const addBatchGetItem = (item: any) => {
+    if (!item || typeof item !== "object") return;
+    if (item.found?.name) map.set(item.found.name, item.found);
+    if (typeof item.missing === "string") map.set(item.missing, null);
+  };
+
+  // Firestore batchGet may return a JSON array/object or newline-delimited
+  // JSON objects. Parse the complete response first, then try NDJSON.
+  try {
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) addBatchGetItem(item);
+    } else if (parsed && typeof parsed === "object") {
+      addBatchGetItem(parsed);
+    }
+    return map;
+  } catch (_) {
+    // Fall through to newline-delimited JSON parsing.
   }
+
+  for (const line of text.split("\\n").filter((item) => item.trim())) {
+    try {
+      addBatchGetItem(JSON.parse(line));
+    } catch (_) {
+      console.error(
+        "Could not parse Firestore batchGet response line:",
+        line.slice(0, 300),
+      );
+      throw new Error("Firestore returned an unreadable batch response.");
+    }
+  }
+
   return map;
 }
 

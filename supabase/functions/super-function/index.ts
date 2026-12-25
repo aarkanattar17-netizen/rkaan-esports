@@ -382,6 +382,281 @@ async function payqStatus(orderId: string) {
   return await res.json();
 }
 
+
+function parseEntryFee(value: unknown): number {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0) {
+      throw new Error("INVALID_ENTRY_FEE");
+    }
+    return Math.round(value * 100);
+  }
+
+  const cleaned = String(value ?? "").replace(/,/g, "").replace(/[^\d.-]/g, "");
+  if (!cleaned) throw new Error("INVALID_ENTRY_FEE");
+  const amount = Number(cleaned);
+  if (!Number.isFinite(amount) || amount < 0) {
+    throw new Error("INVALID_ENTRY_FEE");
+  }
+  return Math.round(amount * 100);
+}
+
+class JoinTournamentError extends Error {
+  constructor(public code: string, message: string) {
+    super(message);
+  }
+}
+
+async function joinTournament(req: Request) {
+  const firebase = await firebaseUser(req);
+  const body = await req.json();
+  const tournamentId = String(body.tournamentId ?? "").trim();
+  const username = String(body.username ?? "").trim();
+  const characterId = String(body.characterId ?? "").trim();
+
+  if (!tournamentId || tournamentId.includes("/") ||
+    !username || username.length > 30 ||
+    !/^\d{5,20}$/.test(characterId)) {
+    return response({ error: "Invalid tournament or player details." }, 400);
+  }
+
+  const registrationId = `${firebase.uid}_${tournamentId}`;
+  const walletTransactionId = `TOURNAMENT_${firebase.uid}_${tournamentId}`;
+
+  const tournamentName = documentName("tournaments", tournamentId);
+  const userName = documentName("users", firebase.uid);
+  const registrationName = documentName(
+    "tournament_registrations",
+    registrationId,
+  );
+  const walletTransactionName = documentName(
+    "wallet_transactions",
+    walletTransactionId,
+  );
+
+  const transaction = await beginFirestoreTransaction();
+
+  try {
+    const docs = await batchGetDocuments(
+      [tournamentName, userName, registrationName, walletTransactionName],
+      transaction,
+    );
+
+    const tournamentDoc = docs.get(tournamentName);
+    const userDoc = docs.get(userName);
+    const registrationDoc = docs.get(registrationName);
+    const walletTransactionDoc = docs.get(walletTransactionName);
+
+    if (!tournamentDoc) {
+      throw new JoinTournamentError(
+        "TOURNAMENT_CLOSED",
+        "This tournament is no longer available.",
+      );
+    }
+    if (!userDoc) {
+      throw new JoinTournamentError(
+        "ACCOUNT_NOT_ACTIVE",
+        "Player profile not found.",
+      );
+    }
+    if (registrationDoc || walletTransactionDoc) {
+      throw new JoinTournamentError(
+        "ALREADY_REGISTERED",
+        "You have already registered for this tournament.",
+      );
+    }
+
+    const tournament = decodeDocument(tournamentDoc);
+    const profile = decodeDocument(userDoc);
+
+    if (String(profile.accountStatus ?? "Active") !== "Active") {
+      throw new JoinTournamentError(
+        "ACCOUNT_NOT_ACTIVE",
+        "Your account is not active.",
+      );
+    }
+
+    let mobile = "";
+    try {
+      mobile = normalisePhone(
+        profile.phone ?? profile.mobile ?? profile.phoneNumber,
+      );
+    } catch (_) {
+      throw new JoinTournamentError(
+        "PHONE_NUMBER_MISSING",
+        "A valid registered mobile number is required in your player profile.",
+      );
+    }
+
+    const status = String(tournament.status ?? "").toLowerCase();
+    if (status !== "open") {
+      throw new JoinTournamentError(
+        "TOURNAMENT_CLOSED",
+        "This tournament is no longer accepting registrations.",
+      );
+    }
+
+    const joinedCount = Number(tournament.joinedCount ?? 0);
+    const maxParticipants = Number(tournament.maxParticipants ?? 0);
+    if (!Number.isFinite(joinedCount) || !Number.isFinite(maxParticipants) ||
+      maxParticipants <= 0 || joinedCount >= maxParticipants) {
+      throw new JoinTournamentError(
+        "TOURNAMENT_FULL",
+        "All tournament slots have been taken.",
+      );
+    }
+
+    // Entry fee comes only from the tournament document, never the app request.
+    const feePaise = parseEntryFee(tournament.entryFee);
+    const balancePaise = Math.round(Number(profile.walletBalance ?? 0) * 100);
+    if (!Number.isFinite(balancePaise) || balancePaise < feePaise) {
+      throw new JoinTournamentError(
+        "INSUFFICIENT_BALANCE",
+        "Your wallet balance is insufficient for this entry fee.",
+      );
+    }
+
+    const fee = feePaise / 100;
+    const balanceBefore = balancePaise / 100;
+    const balanceAfter = (balancePaise - feePaise) / 100;
+    const now = new Date();
+
+    const savedTournamentName = String(
+      tournament.tournamentName ?? tournament.name ?? tournament.title ??
+        body.tournamentName ?? "Tournament",
+    );
+    const savedMode = String(tournament.mode ?? body.mode ?? "");
+    const savedMapName = String(tournament.mapName ?? body.mapName ?? "");
+    const prizePool = tournament.prizePool ?? body.prizePool ?? "Not specified";
+
+    const writes = [
+      {
+        update: {
+          name: userName,
+          fields: {
+            walletBalance: toFirestoreValue(balanceAfter),
+            walletUpdatedAt: toFirestoreValue(now),
+            lastWalletTransactionId: toFirestoreValue(walletTransactionId),
+          },
+        },
+        updateMask: {
+          fieldPaths: [
+            "walletBalance",
+            "walletUpdatedAt",
+            "lastWalletTransactionId",
+          ],
+        },
+      },
+      {
+        update: {
+          name: registrationName,
+          fields: Object.fromEntries(
+            Object.entries({
+              userId: firebase.uid,
+              tournamentId,
+              email: firebase.email ?? "",
+              tournamentName: savedTournamentName,
+              mode: savedMode,
+              mapName: savedMapName,
+              entryFee: fee,
+              prizePool: String(prizePool),
+              username,
+              characterId,
+              mobile,
+              status: "Registered",
+              registeredAt: now,
+            }).map(([key, value]) => [key, toFirestoreValue(value)]),
+          ),
+        },
+        currentDocument: { exists: false },
+      },
+      {
+        update: {
+          name: walletTransactionName,
+          fields: Object.fromEntries(
+            Object.entries({
+              userId: firebase.uid,
+              amount: fee,
+              type: "DEBIT",
+              reason: "Tournament Entry",
+              description: `Entry fee for ${savedTournamentName}`,
+              tournamentId,
+              tournamentName: savedTournamentName,
+              balanceBefore,
+              balanceAfter,
+              createdAt: now,
+              status: "COMPLETED",
+            }).map(([key, value]) => [key, toFirestoreValue(value)]),
+          ),
+        },
+        currentDocument: { exists: false },
+      },
+      {
+        update: {
+          name: tournamentName,
+          fields: {
+            joinedCount: toFirestoreValue(joinedCount + 1),
+            updatedAt: toFirestoreValue(now),
+          },
+        },
+        updateMask: { fieldPaths: ["joinedCount", "updatedAt"] },
+      },
+    ];
+
+    const token = await getGoogleAccessToken();
+    const commitResponse = await fetch(`${FIRESTORE_ROOT}:commit`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ transaction, writes }),
+    });
+    const commitText = await commitResponse.text();
+    if (!commitResponse.ok) {
+      console.error(
+        "Tournament registration commit failed:",
+        commitResponse.status,
+        commitText,
+      );
+      if (commitResponse.status === 409 || commitResponse.status === 412) {
+        throw new JoinTournamentError(
+          "ALREADY_REGISTERED",
+          "This registration was already processed. Please check your registrations.",
+        );
+      }
+      throw new Error("Could not save tournament registration.");
+    }
+
+    return response({
+      success: true,
+      tournamentId,
+      tournamentName: savedTournamentName,
+      entryFee: fee,
+      balanceBefore,
+      balanceAfter,
+      prizePool: String(prizePool),
+      message: "Registration completed and entry fee deducted.",
+    });
+  } catch (error) {
+    try {
+      await firestoreRequest(":rollback", {
+        method: "POST",
+        body: JSON.stringify({ transaction }),
+      });
+    } catch (_) {
+      // The transaction may already have committed or expired.
+    }
+    if (error instanceof JoinTournamentError) {
+      const status = error.code === "ALREADY_REGISTERED" ? 409 :
+        error.code === "INSUFFICIENT_BALANCE" ? 402 :
+        error.code === "TOURNAMENT_FULL" ? 409 :
+        error.code === "TOURNAMENT_CLOSED" ? 409 : 403;
+      return response({ error: error.message, code: error.code }, status);
+    }
+    throw error;
+  }
+}
+
 async function createOrder(req: Request) {
   const user = await firebaseUser(req);
   const body = await req.json();
@@ -555,7 +830,7 @@ async function batchGetDocuments(
     // Fall through to newline-delimited JSON parsing.
   }
 
-  for (const line of text.split("\\n").filter((item) => item.trim())) {
+  for (const line of text.split(/\r?\n/).filter((item) => item.trim())) {
     try {
       addBatchGetItem(JSON.parse(line));
     } catch (_) {
@@ -777,6 +1052,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === "create-order") return await createOrder(req);
+    if (action === "join-tournament") return await joinTournament(req);
     if (action === "check-order") return await checkOrder(req);
     if (action === "webhook") return await handleWebhook(req);
 

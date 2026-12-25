@@ -202,7 +202,8 @@ function decodeDocument(document: any): Record<string, any> {
 }
 
 function documentName(collection: string, id: string): string {
-  return `${FIRESTORE_ROOT}/${collection}/${encodeURIComponent(id)}`;
+  // Firestore write/transaction resource names must NOT include https://.../v1/.
+  return `projects/${PROJECT_ID}/databases/${DATABASE_ID}/documents/${collection}/${encodeURIComponent(id)}`;
 }
 
 async function firestoreRequest(
@@ -236,9 +237,9 @@ async function firestoreRequest(
 }
 
 async function getDocument(collection: string, id: string) {
-  const name = documentName(collection, id);
+  const url = `${FIRESTORE_ROOT}/${collection}/${encodeURIComponent(id)}`;
   const token = await getGoogleAccessToken();
-  const result = await fetch(name, {
+  const result = await fetch(url, {
     headers: { Authorization: `Bearer ${token}` },
   });
 

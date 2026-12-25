@@ -14,6 +14,7 @@ class WalletScreen extends StatefulWidget {
 }
 
 class _WalletScreenState extends State<WalletScreen> {
+  int _selectedActivityTab = 0;
   static const red = Color(0xFFE50914);
   static const background = Color(0xFF090909);
   static const card = Color(0xFF191919);
@@ -38,8 +39,36 @@ class _WalletScreenState extends State<WalletScreen> {
     return double.tryParse(value?.toString() ?? '') ?? 0;
   }
 
-  DateTime? readDate(dynamic value) =>
-      value is Timestamp ? value.toDate().toLocal() : null;
+  DateTime? readDate(dynamic value) {
+    if (value is Timestamp) return value.toDate().toLocal();
+    if (value is DateTime) return value.toLocal();
+    if (value is String && value.trim().isNotEmpty) {
+      return DateTime.tryParse(value)?.toLocal();
+    }
+    return null;
+  }
+
+  DateTime? readActivityDate(
+    Map<String, dynamic> data,
+    String documentId,
+  ) {
+    final directDate = readDate(
+      data['createdAt'] ?? data['timestamp'] ?? data['date'] ?? data['updatedAt'],
+    );
+    if (directDate != null) return directDate;
+
+    // PayQ order IDs are generated as RKAAN_<milliseconds>_<random>.
+    // Use that timestamp only as a display-order fallback when createdAt
+    // is absent; this does not alter or create any Firestore data.
+    final match = RegExp(r'(?:PAYQ_)?RKAAN_(\d{13})_').firstMatch(documentId);
+    if (match != null) {
+      final milliseconds = int.tryParse(match.group(1)!);
+      if (milliseconds != null) {
+        return DateTime.fromMillisecondsSinceEpoch(milliseconds).toLocal();
+      }
+    }
+    return null;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -94,11 +123,13 @@ class _WalletScreenState extends State<WalletScreen> {
               final docs = [...?txSnapshot.data?.docs];
 
               docs.sort((a, b) {
-                final ad = readDate(a.data()['createdAt']);
-                final bd = readDate(b.data()['createdAt']);
+                final ad = readActivityDate(a.data(), a.id);
+                final bd = readActivityDate(b.data(), b.id);
+                if (ad == null && bd == null) return b.id.compareTo(a.id);
                 if (ad == null) return 1;
                 if (bd == null) return -1;
-                return bd.compareTo(ad);
+                final byDate = bd.compareTo(ad);
+                return byDate != 0 ? byDate : b.id.compareTo(a.id);
               });
 
               final credited = docs.fold<double>(0, (sum, doc) {
@@ -163,62 +194,85 @@ class _WalletScreenState extends State<WalletScreen> {
                       Icons.arrow_upward,
                     ),
                     const SizedBox(height: 25),
-                    _sectionTitle('WITHDRAWAL REQUESTS'),
+                    _sectionTitle('WALLET ACTIVITY'),
                     const SizedBox(height: 14),
-                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: requestsQuery.snapshots(),
-                      builder: (context, snapshot) {
-                        if (snapshot.hasError) {
-                          return _message(
-                            'Could not load withdrawal requests.',
-                          );
-                        }
-
-                        if (snapshot.connectionState ==
-                            ConnectionState.waiting) {
-                          return const Center(
-                            child: CircularProgressIndicator(color: red),
-                          );
-                        }
-
-                        final requests = [...?snapshot.data?.docs];
-
-                        requests.sort((a, b) {
-                          final ad = readDate(a.data()['createdAt']);
-                          final bd = readDate(b.data()['createdAt']);
-                          if (ad == null) return 1;
-                          if (bd == null) return -1;
-                          return bd.compareTo(ad);
-                        });
-
-                        if (requests.isEmpty) {
-                          return _emptyBox(
-                            'NO WITHDRAWAL REQUESTS',
-                            'Your submitted requests will appear here.',
-                          );
-                        }
-
-                        return Column(
-                          children: requests.map(_requestCard).toList(),
-                        );
-                      },
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: Colors.white12),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _activityTabButton(
+                              title: 'TRANSACTIONS',
+                              selected: _selectedActivityTab == 0,
+                              onTap: () => setState(() => _selectedActivityTab = 0),
+                            ),
+                          ),
+                          Expanded(
+                            child: _activityTabButton(
+                              title: 'WITHDRAWALS',
+                              selected: _selectedActivityTab == 1,
+                              onTap: () => setState(() => _selectedActivityTab = 1),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 25),
-                    _sectionTitle('TRANSACTION HISTORY'),
                     const SizedBox(height: 14),
-                    if (txSnapshot.hasError)
-                      _message('Could not load transactions.')
-                    else if (docs.isEmpty)
-                      _emptyBox(
-                        'NO TRANSACTIONS YET',
-                        'Your wallet activity will appear here.',
-                      )
-                    else
-                      ...docs.map(_transactionCard),
+                    if (_selectedActivityTab == 0) ...[
+                      if (txSnapshot.hasError)
+                        _message('Could not load transactions.')
+                      else if (docs.isEmpty)
+                        _emptyBox(
+                          'NO TRANSACTIONS YET',
+                          'Deposits, credits and debits will appear here.',
+                        )
+                      else
+                        ...docs.map(_transactionCard),
+                    ] else
+                      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                        stream: requestsQuery.snapshots(),
+                        builder: (context, requestSnapshot) {
+                          if (requestSnapshot.hasError) {
+                            return _message('Could not load withdrawal requests.');
+                          }
+                          if (requestSnapshot.connectionState == ConnectionState.waiting) {
+                            return const Center(
+                              child: CircularProgressIndicator(color: red),
+                            );
+                          }
+
+                          final requests = [...?requestSnapshot.data?.docs];
+                          requests.sort((a, b) {
+                            final ad = readActivityDate(a.data(), a.id);
+                            final bd = readActivityDate(b.data(), b.id);
+                            if (ad == null && bd == null) return b.id.compareTo(a.id);
+                            if (ad == null) return 1;
+                            if (bd == null) return -1;
+                            final byDate = bd.compareTo(ad);
+                            return byDate != 0 ? byDate : b.id.compareTo(a.id);
+                          });
+
+                          if (requests.isEmpty) {
+                            return _emptyBox(
+                              'NO WITHDRAWALS YET',
+                              'Your submitted withdrawal requests will appear here.',
+                            );
+                          }
+
+                          return Column(
+                            children: requests.map(_requestCard).toList(),
+                          );
+                        },
+                      ),
                     const SizedBox(height: 20),
                     const Text(
                       'Withdrawal requests are subject to admin review. '
-                      'Submitting a request does not mean payment has been made.',
+                      'A submitted request is not a completed withdrawal.',
                       style: TextStyle(
                         color: Colors.white38,
                         fontSize: 10,
@@ -401,6 +455,35 @@ class _WalletScreenState extends State<WalletScreen> {
     upiController.dispose();
   }
 
+  Widget _activityTabButton({
+    required String title,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: selected ? red : Colors.transparent,
+      borderRadius: BorderRadius.circular(9),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(9),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 8),
+          child: Center(
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 0.5,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _requestCard(
     QueryDocumentSnapshot<Map<String, dynamic>> document,
   ) {
@@ -557,7 +640,7 @@ class _WalletScreenState extends State<WalletScreen> {
     required VoidCallback onTap,
   }) =>
       SizedBox(
-    height: 105,
+        height: 105,
         child: Material(
           color: card,
           borderRadius: BorderRadius.circular(13),

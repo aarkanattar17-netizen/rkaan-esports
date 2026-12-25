@@ -1,14 +1,28 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-class WalletScreen extends StatelessWidget {
+class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
+
+  @override
+  State<WalletScreen> createState() => _WalletScreenState();
+}
+
+class _WalletScreenState extends State<WalletScreen> {
 
   static const red = Color(0xFFE50914);
   static const background = Color(0xFF090909);
   static const card = Color(0xFF191919);
   static const double minimumWithdrawal = 30;
+  static const double minimumAddMoney = 15;
+  static const String supabaseUrl = 'https://gvkjiqowoxiwlfcflgwi.supabase.co';
+  static const String supabasePublishableKey = 'sb_publishable_oPUTM8kcPbGlRdDBMAWxIA_8eCgy6AG';
+  static const String supabaseFunctionName = 'payq';
 
   String money(num value) => '₹${value.toStringAsFixed(2)}';
 
@@ -84,7 +98,7 @@ class WalletScreen extends StatelessWidget {
                   Row(children: [
                     Expanded(child: _actionButton(
                       icon: Icons.add_circle_outline, title: 'ADD MONEY',
-                      onTap: () => _showInfo(context, 'Add Money'))),
+                      onTap: () => _showAddMoneyDialog(context))),
                     const SizedBox(width: 12),
                     Expanded(child: _actionButton(
                       icon: Icons.account_balance, title: 'WITHDRAW',
@@ -309,7 +323,7 @@ class WalletScreen extends StatelessWidget {
           ]),
         ),
       ),
-    ),
+      ),
   );
 
   Widget _balanceRow(String title, String amount, IconData icon) => Container(
@@ -377,17 +391,194 @@ class WalletScreen extends StatelessWidget {
     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(9), borderSide: const BorderSide(color: red)),
   );
 
-  void _showInfo(BuildContext context, String action) {
-    showDialog<void>(
+  Future<Map<String, dynamic>> _callPayqFunction(
+    String action,
+    Map<String, dynamic> body,
+  ) async {
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) throw Exception('Please sign in again.');
+
+    final idToken = await currentUser.getIdToken(true);
+    if (idToken == null || idToken.isEmpty) {
+      throw Exception('Could not verify your login. Please sign in again.');
+    }
+
+    final uri = Uri.parse(
+      '$supabaseUrl/functions/v1/$supabaseFunctionName?action=$action',
+    );
+    final client = HttpClient();
+    try {
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 25));
+      request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      request.headers.set('apikey', supabasePublishableKey);
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      request.write(jsonEncode(body));
+
+      final response = await request.close().timeout(const Duration(seconds: 35));
+      final responseText = await response.transform(utf8.decoder).join();
+      dynamic decoded;
+      try {
+        decoded = jsonDecode(responseText);
+      } catch (_) {
+        throw Exception('Payment server returned an unreadable response.');
+      }
+      if (decoded is! Map<String, dynamic>) {
+        throw Exception('Unexpected response from payment server.');
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception(decoded['error']?.toString() ?? 'Payment request failed (${response.statusCode}).');
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<void> _showAddMoneyDialog(BuildContext context) async {
+    final amountController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool processing = false;
+    String statusText = 'Enter the amount you want to add.';
+
+    await showDialog<void>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: card,
-        title: Text(action),
-        content: const Text('This action is not enabled yet. Please contact RKAAN ESPORTS support.', style: TextStyle(color: Colors.white70)),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('OK', style: TextStyle(color: red))),
-        ],
+      barrierDismissible: !processing,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) => AlertDialog(
+          backgroundColor: card,
+          title: const Text(
+            'ADD MONEY',
+            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900),
+          ),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: amountController,
+                  enabled: !processing,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(color: Colors.white),
+                  decoration: _decoration('Amount (₹)'),
+                  validator: (value) {
+                    final amount = double.tryParse((value ?? '').trim());
+                    if (amount == null || !amount.isFinite) return 'Enter a valid amount.';
+                    if (amount < minimumAddMoney) return 'Minimum add-money amount is ₹15.';
+                    if (amount > 100000) return 'Maximum amount is ₹1,00,000.';
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  statusText,
+                  style: const TextStyle(color: Colors.white60, fontSize: 11),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Your wallet is credited only after PayQ payment verification. Do not close the app until you return from payment.',
+                  style: TextStyle(color: Colors.white38, fontSize: 10, height: 1.4),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: processing ? null : () => Navigator.pop(dialogContext),
+              child: const Text('CANCEL', style: TextStyle(color: Colors.white70)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: red, foregroundColor: Colors.white),
+              onPressed: processing ? null : () async {
+                if (!formKey.currentState!.validate()) return;
+                final amount = double.parse(amountController.text.trim());
+                setDialogState(() {
+                  processing = true;
+                  statusText = 'Creating your secure payment order...';
+                });
+                try {
+                  final created = await _callPayqFunction(
+                    'create-order',
+                    {'amount': amount},
+                  );
+                  final orderId = created['order_id']?.toString() ?? '';
+                  final paymentUrl = created['payment_url']?.toString() ?? '';
+                  final paymentUri = Uri.tryParse(paymentUrl);
+                  if (orderId.isEmpty || paymentUri == null ||
+                      paymentUri.scheme != 'https' || paymentUri.host != 'payq.cc') {
+                    throw Exception('Payment link was missing or invalid. Please try again.');
+                  }
+
+                  final opened = await launchUrl(
+                    paymentUri,
+                    mode: LaunchMode.externalApplication,
+                  );
+                  if (!opened) throw Exception('Could not open the PayQ payment page.');
+
+                  setDialogState(() {
+                    statusText = 'Complete the UPI payment. Checking for confirmation...';
+                  });
+
+                  // Only the server webhook credits the wallet. The app merely
+                  // checks for the server-created transaction record.
+                  final transactionRef = FirebaseFirestore.instance
+                      .collection('wallet_transactions')
+                      .doc('PAYQ_$orderId');
+                  bool credited = false;
+                  for (var attempt = 0; attempt < 45; attempt++) {
+                    await Future.delayed(const Duration(seconds: 4));
+                    try {
+                      await _callPayqFunction('check-order', {'order_id': orderId});
+                      final transaction = await transactionRef.get();
+                      if (transaction.exists) {
+                        credited = true;
+                        break;
+                      }
+                    } catch (_) {
+                      // A temporary network issue should not create a credit.
+                    }
+                    if (!dialogContext.mounted) return;
+                    setDialogState(() {
+                      statusText = 'Waiting for verified payment confirmation...';
+                    });
+                  }
+
+                  if (!dialogContext.mounted) return;
+                  if (credited) {
+                    Navigator.pop(dialogContext);
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Payment verified. Wallet balance updated.'),
+                        backgroundColor: Colors.green,
+                      ),
+                    );
+                  } else {
+                    setDialogState(() {
+                      processing = false;
+                      statusText = 'Payment is not confirmed yet. If you paid, wait a little and reopen your wallet. Do not pay again immediately.';
+                    });
+                  }
+                } catch (error) {
+                  if (!dialogContext.mounted) return;
+                  setDialogState(() {
+                    processing = false;
+                    statusText = error.toString().replaceFirst('Exception: ', '');
+                  });
+                }
+              },
+              child: processing
+                  ? const SizedBox(
+                      height: 18,
+                      width: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
+                  : const Text('CONTINUE TO PAY'),
+            ),
+          ],
+        ),
       ),
     );
+    amountController.dispose();
   }
 }

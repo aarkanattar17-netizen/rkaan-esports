@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
@@ -888,22 +889,55 @@ class _TournamentDetailsState extends State<_TournamentDetails> {
     );
   }
 
+  Future<void> _copyRoomDetail(String label, String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('$label copied!'),
+          duration: const Duration(seconds: 2),
+          backgroundColor: const Color(0xFF191919),
+        ),
+      );
+  }
+
   Widget _roomRow(IconData icon, String label, String value) {
     return Row(
       children: [
         Icon(icon, color: red, size: 17),
         const SizedBox(width: 10),
-        Text(
-          label,
-          style: const TextStyle(color: Colors.white54, fontSize: 10),
+        SizedBox(
+          width: 105,
+          child: Text(
+            label,
+            style: const TextStyle(color: Colors.white54, fontSize: 10),
+          ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 8),
         Expanded(
           child: Text(
             value,
             textAlign: TextAlign.right,
+            overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
           ),
+        ),
+        const SizedBox(width: 4),
+        IconButton(
+          tooltip: 'Copy $label',
+          visualDensity: VisualDensity.compact,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          padding: EdgeInsets.zero,
+          icon: const Icon(
+            Icons.copy_rounded,
+            color: Colors.white70,
+            size: 17,
+          ),
+          onPressed: () => _copyRoomDetail(label, value),
         ),
       ],
     );

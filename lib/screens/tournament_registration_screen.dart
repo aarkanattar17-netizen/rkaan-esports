@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
 
 class AccountSuspendedException implements Exception {}
 
@@ -76,7 +78,6 @@ class _TournamentRegistrationScreenState
     }
 
     final user = FirebaseAuth.instance.currentUser;
-
     if (user == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -89,124 +90,111 @@ class _TournamentRegistrationScreenState
     setState(() => isSaving = true);
 
     try {
-      final firestore = FirebaseFirestore.instance;
+      final idToken = await user.getIdToken(true);
+      if (idToken == null || idToken.isEmpty) {
+        throw Exception('Please log in again and try once more.');
+      }
 
-      final tournamentRef =
-          firestore.collection('tournaments').doc(widget.tournamentId);
+      // The backend reads the official entry fee from Firestore.
+      // The entryFee displayed by this screen is never used to charge the player.
+      const supabaseUrl =
+          'https://gvkjiqowoxiwlfcflgwi.supabase.co';
+      const supabaseFunctionName = 'super-function';
+      const supabasePublishableKey =
+          'sb_publishable_oPUTM8kcPbGlRdDBMAWxIA_8eCgy6AG';
 
-      final userRef =
-          firestore.collection('users').doc(user.uid);
+      final uri = Uri.parse(
+        '$supabaseUrl/functions/v1/$supabaseFunctionName?action=join-tournament',
+      );
 
-      final registrationRef = firestore
-          .collection('tournament_registrations')
-          .doc('${user.uid}_${widget.tournamentId}');
-
-      final username = usernameController.text.trim();
-      final characterId = characterIdController.text.trim();
-
-      var actualPrizePool = widget.prizePool;
-
-      await firestore.runTransaction<void>((transaction) async {
-        // Read every document before writing anything.
-        final tournamentSnapshot =
-            await transaction.get(tournamentRef);
-
-        final userSnapshot =
-            await transaction.get(userRef);
-
-        final registrationSnapshot =
-            await transaction.get(registrationRef);
-
-        if (!tournamentSnapshot.exists) {
-          throw TournamentClosedException();
-        }
-
-        if (!userSnapshot.exists) {
-          throw AccountSuspendedException();
-        }
-
-        final profile = userSnapshot.data() ?? {};
-
-        final accountStatus =
-            profile['accountStatus']?.toString() ?? 'Active';
-
-        // Use the phone number saved in the player's profile.
-        var mobile = (profile['phone'] ??
-                profile['mobile'] ??
-                profile['phoneNumber'] ??
-                '')
-            .toString()
-            .replaceAll(RegExp(r'[^0-9]'), '');
-
-        if (mobile.length == 12 && mobile.startsWith('91')) {
-          mobile = mobile.substring(2);
-        }
-
-        if (!RegExp(r'^[6-9]\d{9}$').hasMatch(mobile)) {
-          throw ProfilePhoneMissingException();
-        }
-
-        if (accountStatus != 'Active') {
-          throw AccountSuspendedException();
-        }
-
-        if (registrationSnapshot.exists) {
-          throw StateError('ALREADY_REGISTERED');
-        }
-
-        final tournament = tournamentSnapshot.data() ?? {};
-
-        // Read the fixed prize pool directly from the tournament.
-        final savedPrizePool = tournament['prizePool'];
-
-        if (savedPrizePool != null &&
-            savedPrizePool.toString().trim().isNotEmpty) {
-          actualPrizePool = savedPrizePool.toString().trim();
-        }
-
-        if (actualPrizePool.trim().isEmpty) {
-          actualPrizePool = 'Not specified';
-        }
-
-        final status =
-            tournament['status']?.toString().toLowerCase();
-
-        final joinedCount =
-            (tournament['joinedCount'] as num?)?.toInt() ?? 0;
-
-        final maxParticipants =
-            (tournament['maxParticipants'] as num?)?.toInt() ?? 0;
-
-        if (status != 'open') {
-          throw TournamentClosedException();
-        }
-
-        if (maxParticipants <= 0 ||
-            joinedCount >= maxParticipants) {
-          throw TournamentFullException();
-        }
-
-        // Save registration and slot count atomically.
-        transaction.set(registrationRef, {
-          'userId': user.uid,
+      final result = await http.post(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': supabasePublishableKey,
+          'Authorization': 'Bearer $idToken',
+        },
+        body: jsonEncode({
           'tournamentId': widget.tournamentId,
-          'email': user.email ?? '',
           'tournamentName': widget.tournamentName,
           'mode': widget.mode,
           'mapName': widget.mapName,
-          'entryFee': widget.entryFee,
-          'prizePool': actualPrizePool,
-          'username': username,
-          'characterId': characterId,
-          'mobile': mobile,
-          'status': 'Registered',
-          'registeredAt': FieldValue.serverTimestamp(),
-        });
+          'prizePool': widget.prizePool,
+          'username': usernameController.text.trim(),
+          'characterId': characterIdController.text.trim(),
+        }),
+      );
 
-        transaction.update(tournamentRef, {
-          'joinedCount': joinedCount + 1,
-        });
-});
+      Map<String, dynamic> data = {};
+      try {
+        final decoded = jsonDecode(result.body);
+        if (decoded is Map<String, dynamic>) data = decoded;
+      } catch (_) {
+        // A non-JSON response is handled below as a generic server error.
+      }
+
+      if (result.statusCode < 200 ||
+          result.statusCode >= 300 ||
+          data['success'] != true) {
+        final code = data['code']?.toString() ?? '';
+        switch (code) {
+          case 'INSUFFICIENT_BALANCE':
+            _showMessage(
+              'INSUFFICIENT WALLET BALANCE',
+              'Your wallet balance is not enough to pay the tournament entry fee. '
+                  'Please add money to your wallet and try again.',
+            );
+            break;
+          case 'ALREADY_REGISTERED':
+            _showMessage(
+              'ALREADY REGISTERED',
+              'You have already registered for this tournament. '
+                  'Your wallet will not be charged again.',
+            );
+            break;
+          case 'TOURNAMENT_FULL':
+            _showMessage(
+              'TOURNAMENT FULL',
+              'All slots have been taken. Please join the next tournament.',
+            );
+            break;
+          case 'TOURNAMENT_CLOSED':
+            _showMessage(
+              'REGISTRATION CLOSED',
+              'This tournament is no longer accepting registrations.',
+            );
+            break;
+          case 'ACCOUNT_NOT_ACTIVE':
+            _showMessage(
+              'ACCOUNT NOT ACTIVE',
+              'Your account is not active or your player profile is unavailable. '
+                  'Please contact RKAAN administration.',
+            );
+            break;
+          case 'PHONE_NUMBER_MISSING':
+            _showMessage(
+              'PHONE NUMBER MISSING',
+              'Please add a valid 10-digit mobile number in your player profile, '
+                  'then try joining again.',
+            );
+            break;
+          default:
+            debugPrint(
+              'Tournament join failed (${result.statusCode}): ${result.body}',
+            );
+            _showGenericError();
+        }
+        return;
+      }
+
+      final chargedAmount =
+          (data['entryFee'] as num?)?.toDouble() ?? 0.0;
+      final balanceAfter =
+          (data['balanceAfter'] as num?)?.toDouble();
+      final actualPrizePool =
+          data['prizePool']?.toString().trim().isNotEmpty == true
+              ? data['prizePool'].toString()
+              : _displayPrizePool;
 
       if (!mounted) return;
 
@@ -220,14 +208,15 @@ class _TournamentRegistrationScreenState
         builder: (dialogContext) => AlertDialog(
           backgroundColor: card,
           title: const Text(
-            'Registration Saved!',
+            'Registration Successful!',
             style: TextStyle(color: Colors.white),
           ),
-          content: const Text(
-            'Your registration and tournament slot have been saved. '
-            'No payment has been collected. Follow the tournament '
-            'announcements for further instructions.',
-            style: TextStyle(color: Colors.white70),
+          content: Text(
+            'Your tournament slot has been reserved.\n\n'
+            'Entry fee deducted: ₹${chargedAmount.toStringAsFixed(2)}'
+            '${balanceAfter == null ? '' : '\nWallet balance: ₹${balanceAfter.toStringAsFixed(2)}'}'
+            '\n\nA debit transaction has been added to your wallet history.',
+            style: const TextStyle(color: Colors.white70),
           ),
           actions: [
             TextButton(
@@ -242,37 +231,6 @@ class _TournamentRegistrationScreenState
       );
 
       if (mounted) Navigator.pop(context);
-    } on AccountSuspendedException {
-      _showMessage(
-        'ACCOUNT NOT ACTIVE',
-        'Your account is not active or your player profile is unavailable. '
-            'Please contact RKAAN administration.',
-      );
-    } on ProfilePhoneMissingException {
-      _showMessage(
-        'PHONE NUMBER MISSING',
-        'Your player profile does not have a valid mobile number. '
-            'Please update your phone number in Edit Profile before joining a tournament.',
-      );
-    } on TournamentFullException {
-      _showMessage(
-        'TOURNAMENT FULL',
-        'All slots have been taken. Please join the next tournament.',
-      );
-    } on TournamentClosedException {
-      _showMessage(
-        'REGISTRATION CLOSED',
-        'This tournament is no longer accepting registrations.',
-      );
-    } on StateError catch (error) {
-      if (error.message == 'ALREADY_REGISTERED') {
-        _showMessage(
-          'ALREADY REGISTERED',
-          'You have already registered for this tournament.',
-        );
-      } else {
-        _showGenericError();
-      }
     } catch (error) {
       debugPrint('Registration error: $error');
       _showGenericError();
@@ -434,7 +392,7 @@ class _TournamentRegistrationScreenState
               const SizedBox(height: 15),
               const Center(
                 child: Text(
-                  'FIREBASE REGISTRATION • NO PAYMENT COLLECTED',
+                  'SECURE WALLET PAYMENT • INSTANT SLOT RESERVATION',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Colors.white38,
